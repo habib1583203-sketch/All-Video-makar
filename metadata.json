@@ -1,0 +1,6 @@
+{
+  "name": "Social Post Maker AI",
+  "description": "Create platform-tailored social media hooks, scripts, captions, hashtags, music search terms, and policy estimates from photos or videos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

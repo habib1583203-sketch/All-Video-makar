@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Social Post Maker AI</string>
+    <string name="ai_fab_label">AI</string>
+    <string name="version_format">Version %1$s</string>
+    <string name="platform_screen_title">Social Post Maker AI</string>
+    <string name="platform_screen_subtitle">Choose where you want to publish next</string>
+    <string name="my_posts_and_settings">My posts &amp; settings</string>
+    <string name="upload_privacy_title">Before you upload</string>
+    <string name="upload_privacy_body">Your selected photo or video and idea text are sent securely to Google\'s Gemini AI via Firebase AI Logic to generate your post and rules estimate. On the free tier, Google may use submitted content to improve its services. Never upload sensitive or private material you do not want processed. Posts are saved locally on your device only.</string>
+    <string name="rules_estimate_disclaimer">This is an AI estimate based on common platform guidelines, not a legal or official guarantee. Always review your content before publishing.</string>
+    <string name="music_honesty_note">Music mood &amp; search words only — search these inside the platform\'s official music library. This app never invents trending songs or promises virality.</string>
+    <string name="privacy_policy_content">Social Post Maker AI stores your saved posts, chat history, and preferences locally on your device.\n\nWhen you tap Generate, Check Rules, Fix with AI, or chat with the AI assistant, your text and selected media frames/image are sent to Google\'s Gemini AI through Firebase AI Logic (protected by Firebase App Check).\n\nFree tier notice: Content sent to the free Gemini Developer API tier may be used by Google to improve its services.\n\nNo personal account is required, no API key is stored inside this app, and you can delete all local data anytime from My posts &amp; settings.</string>
+    <string name="connect_ai_coming_later">Connect AI app (coming later)</string>
+    <string name="connect_ai_coming_later_desc">Modular assistant bridge is ready for a future standalone AI companion app.</string>
+    <string name="offline_message">You appear to be offline. Connect to the internet to run AI generation or check for updates.</string>
+    <string name="quota_error_message">You\'ve reached the free Gemini limit for now. Please wait a minute and try again — your draft is safe.</string>
+</resources>

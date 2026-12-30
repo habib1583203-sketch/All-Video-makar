@@ -1,0 +1,649 @@
+package com.example.ui.state
+
+import android.app.Application
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.MediaHelper
+import com.example.data.ai.AiQuotaException
+import com.example.data.ai.FirebaseAiProvider
+import com.example.data.ai.SocialAiProvider
+import com.example.data.local.AppDatabase
+import com.example.data.local.AppPreferences
+import com.example.data.local.LocalJsonCodec
+import com.example.data.local.LocalJsonCodec.toDomain
+import com.example.data.local.LocalJsonCodec.toEntity
+import com.example.data.local.UserSettings
+import com.example.data.model.AppLanguage
+import com.example.data.model.DownloadState
+import com.example.data.model.EditableField
+import com.example.data.model.GeneratedPostBundle
+import com.example.data.model.GenerationState
+import com.example.data.model.MediaSelection
+import com.example.data.model.PendingFieldChange
+import com.example.data.model.PlatformPostContent
+import com.example.data.model.RuleIssue
+import com.example.data.model.RuleStatus
+import com.example.data.model.RulesCheckState
+import com.example.data.model.ScreenContextSnapshot
+import com.example.data.model.SocialPlatform
+import com.example.data.model.UpdateInfo
+import com.example.data.update.GitHubUpdateManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private const val TAG = "MainViewModel"
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val db = AppDatabase.getInstance(application)
+    private val postDao = db.savedPostDao()
+    private val prefs = AppPreferences(application)
+    private val updateManager = GitHubUpdateManager()
+    val aiProvider: SocialAiProvider = FirebaseAiProvider()
+
+    val settings: StateFlow<UserSettings> = prefs.settings.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = UserSettings()
+    )
+
+    private val _savedPosts = MutableStateFlow<List<GeneratedPostBundle>>(emptyList())
+    val savedPosts: StateFlow<List<GeneratedPostBundle>> = _savedPosts.asStateFlow()
+
+    private val _selectedPlatform = MutableStateFlow(SocialPlatform.TIKTOK)
+    val selectedPlatform: StateFlow<SocialPlatform> = _selectedPlatform.asStateFlow()
+
+    private val _selectedLanguage = MutableStateFlow(AppLanguage.ENGLISH)
+    val selectedLanguage: StateFlow<AppLanguage> = _selectedLanguage.asStateFlow()
+
+    private val _ideaText = MutableStateFlow("")
+    val ideaText: StateFlow<String> = _ideaText.asStateFlow()
+
+    private val _selectedMedia = MutableStateFlow<MediaSelection?>(null)
+    val selectedMedia: StateFlow<MediaSelection?> = _selectedMedia.asStateFlow()
+
+    private val _activeBundle = MutableStateFlow<GeneratedPostBundle?>(null)
+    val activeBundle: StateFlow<GeneratedPostBundle?> = _activeBundle.asStateFlow()
+
+    private val _resultTabPlatform = MutableStateFlow(SocialPlatform.TIKTOK)
+    val resultTabPlatform: StateFlow<SocialPlatform> = _resultTabPlatform.asStateFlow()
+
+    private val _generationState = MutableStateFlow<GenerationState>(GenerationState.Idle)
+    val generationState: StateFlow<GenerationState> = _generationState.asStateFlow()
+
+    private val _rulesCheckState = MutableStateFlow<RulesCheckState>(RulesCheckState.Idle)
+    val rulesCheckState: StateFlow<RulesCheckState> = _rulesCheckState.asStateFlow()
+
+    private val _showConsentDialog = MutableStateFlow(false)
+    val showConsentDialog: StateFlow<Boolean> = _showConsentDialog.asStateFlow()
+
+    private val _isOffline = MutableStateFlow(false)
+    val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
+
+    private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
+    val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
+
+    private val _updateStatusMessage = MutableStateFlow<String?>(null)
+    val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
+
+    private val _isCheckingUpdates = MutableStateFlow(false)
+    val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
+    private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
+    val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val snackbarEvents = _snackbarEvents.asSharedFlow()
+
+    private var generationJob: Job? = null
+    private var hasSyncedDefaultLanguage = false
+    private var hasAutoCheckedUpdates = false
+    private var pendingNavigateToResult: (() -> Unit)? = null
+
+    init {
+        viewModelScope.launch {
+            postDao.observeAllPosts().collect { list ->
+                _savedPosts.value = list.map { it.toDomain() }
+            }
+        }
+        viewModelScope.launch {
+            prefs.settings.collect { s ->
+                if (!hasSyncedDefaultLanguage) {
+                    _selectedLanguage.value = s.defaultLanguage
+                    hasSyncedDefaultLanguage = true
+                }
+                if (!hasAutoCheckedUpdates && s.githubOwner.isNotBlank() && s.githubRepo.isNotBlank()) {
+                    hasAutoCheckedUpdates = true
+                    checkForUpdates(silent = true)
+                }
+            }
+        }
+        refreshConnectivity()
+    }
+
+    fun refreshConnectivity() {
+        _isOffline.value = !MediaHelper.isNetworkAvailable(getApplication())
+    }
+
+    fun selectPlatform(platform: SocialPlatform) {
+        _selectedPlatform.value = platform
+        _resultTabPlatform.value = platform
+    }
+
+    fun selectResultTab(platform: SocialPlatform) {
+        _resultTabPlatform.value = platform
+    }
+
+    fun selectLanguage(language: AppLanguage) {
+        _selectedLanguage.value = language
+    }
+
+    fun updateDefaultLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            prefs.setDefaultLanguage(language)
+            _selectedLanguage.value = language
+            _snackbarEvents.emit("Default language set to ${language.displayName}")
+        }
+    }
+
+    fun updateIdeaText(text: String) {
+        _ideaText.value = text
+    }
+
+    fun onMediaPicked(uri: Uri) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            runCatching {
+                val (name, isVideo, size) = MediaHelper.inspectMediaMeta(context, uri)
+                val durationMs = if (isVideo) MediaHelper.getVideoDurationMs(context, uri) else 0L
+                MediaSelection(
+                    uri = uri,
+                    displayName = name,
+                    isVideo = isVideo,
+                    durationMs = durationMs,
+                    sizeBytes = size
+                )
+            }.onSuccess { selection ->
+                _selectedMedia.value = selection
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to inspect selected media", err)
+                _snackbarEvents.emit("Could not read that file. Please try another photo or video.")
+            }
+        }
+    }
+
+    fun clearMedia() {
+        _selectedMedia.value = null
+    }
+
+    fun dismissConsentDialog() {
+        _showConsentDialog.value = false
+        pendingNavigateToResult = null
+    }
+
+    fun acceptConsentAndContinue() {
+        viewModelScope.launch {
+            prefs.setAiConsentAccepted(true)
+            _showConsentDialog.value = false
+            val callback = pendingNavigateToResult
+            pendingNavigateToResult = null
+            if (callback != null) {
+                startGeneration(variantNumber = 1, onSuccess = callback)
+            }
+        }
+    }
+
+    fun requestGenerate(variantNumber: Int = 1, onSuccess: () -> Unit) {
+        refreshConnectivity()
+        if (_isOffline.value) {
+            _generationState.value = GenerationState.Error(
+                "You appear to be offline. Connect to the internet to generate with AI."
+            )
+            return
+        }
+
+        if (_selectedMedia.value == null && _ideaText.value.isBlank()) {
+            _generationState.value = GenerationState.Error(
+                "Please choose a photo/video or write a short post idea first."
+            )
+            return
+        }
+
+        if (!settings.value.aiConsentAccepted) {
+            pendingNavigateToResult = onSuccess
+            _showConsentDialog.value = true
+            return
+        }
+
+        startGeneration(variantNumber = variantNumber, onSuccess = onSuccess)
+    }
+
+    private fun startGeneration(variantNumber: Int, onSuccess: () -> Unit) {
+        generationJob?.cancel()
+        generationJob = viewModelScope.launch {
+            _generationState.value = GenerationState.Running("Starting creator engine...", 0.08f)
+            try {
+                val context = getApplication<Application>()
+                val mediaSel = _selectedMedia.value
+                val preparedMedia = if (mediaSel != null) {
+                    _generationState.value = GenerationState.Running(
+                        if (mediaSel.isVideo) "Sampling key frames from video..." else "Optimizing photo...",
+                        0.16f
+                    )
+                    MediaHelper.preparePayload(context, mediaSel.uri)
+                } else {
+                    null
+                }
+
+                val bundle = aiProvider.generatePostBundle(
+                    media = preparedMedia,
+                    mediaUriString = mediaSel?.uri?.toString(),
+                    primaryPlatform = _selectedPlatform.value,
+                    language = _selectedLanguage.value,
+                    idea = _ideaText.value,
+                    variantNumber = variantNumber,
+                    onStage = { step, progress ->
+                        _generationState.value = GenerationState.Running(step, progress)
+                    }
+                )
+
+                _activeBundle.value = bundle
+                _resultTabPlatform.value = bundle.primaryPlatform
+                _generationState.value = GenerationState.Idle
+                onSuccess()
+            } catch (e: CancellationException) {
+                _generationState.value = GenerationState.Idle
+                throw e
+            } catch (e: AiQuotaException) {
+                _generationState.value = GenerationState.Error(e.message, isQuotaError = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Post generation failed", e)
+                _generationState.value = GenerationState.Error(
+                    e.localizedMessage ?: "Generation failed. Please try again."
+                )
+            }
+        }
+    }
+
+    fun cancelGeneration() {
+        generationJob?.cancel()
+        generationJob = null
+        _generationState.value = GenerationState.Idle
+        viewModelScope.launch { _snackbarEvents.emit("Generation cancelled") }
+    }
+
+    fun tryAnotherVersion(onDone: () -> Unit = {}) {
+        val current = _activeBundle.value ?: return
+        val nextVariant = current.variantNumber + 1
+        _selectedPlatform.value = _resultTabPlatform.value
+        if (_ideaText.value.isBlank() && current.userIdea.isNotBlank()) {
+            _ideaText.value = current.userIdea
+        }
+        requestGenerate(variantNumber = nextVariant, onSuccess = onDone)
+    }
+
+    fun clearGenerationError() {
+        if (_generationState.value is GenerationState.Error) {
+            _generationState.value = GenerationState.Idle
+        }
+    }
+
+    fun saveActivePost() {
+        val bundle = _activeBundle.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val id = postDao.insertPost(bundle.toEntity())
+                _activeBundle.value = bundle.copy(id = id)
+            }.onSuccess {
+                _snackbarEvents.emit("Post saved locally on this device")
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to save post", err)
+                _snackbarEvents.emit("Could not save post.")
+            }
+        }
+    }
+
+    fun openSavedPost(bundle: GeneratedPostBundle) {
+        _activeBundle.value = bundle
+        _selectedPlatform.value = bundle.primaryPlatform
+        _resultTabPlatform.value = bundle.primaryPlatform
+        _selectedLanguage.value = bundle.language
+        _ideaText.value = bundle.userIdea
+        _rulesCheckState.value = RulesCheckState.Idle
+    }
+
+    fun deleteSavedPost(id: Long) {
+        viewModelScope.launch {
+            postDao.deletePostById(id)
+            if (_activeBundle.value?.id == id) {
+                _activeBundle.value = null
+            }
+            _snackbarEvents.emit("Saved post deleted")
+        }
+    }
+
+    fun runRulesCheck() {
+        val bundle = _activeBundle.value ?: return
+        val platform = _resultTabPlatform.value
+        val content = bundle.postsByPlatform[platform] ?: return
+
+        refreshConnectivity()
+        if (_isOffline.value) {
+            _rulesCheckState.value = RulesCheckState.Error(
+                "You appear to be offline. Connect to the internet to run the rules estimate."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _rulesCheckState.value = RulesCheckState.Loading
+            try {
+                val preparedMedia = bundle.mediaUriString?.let { uriStr ->
+                    runCatching {
+                        MediaHelper.preparePayload(getApplication(), Uri.parse(uriStr))
+                    }.getOrNull()
+                }
+                val result = aiProvider.checkRules(
+                    post = content,
+                    language = bundle.language,
+                    userIdea = bundle.userIdea,
+                    media = preparedMedia
+                )
+                val updated = bundle.copy(rulesCheck = result)
+                _activeBundle.value = updated
+                if (updated.id > 0L) {
+                    postDao.updatePostContentAndRules(
+                        updated.id,
+                        LocalJsonCodec.encodePostsMap(updated.postsByPlatform),
+                        LocalJsonCodec.encodeRulesResult(updated.rulesCheck)
+                    )
+                }
+                _rulesCheckState.value = RulesCheckState.Idle
+            } catch (e: CancellationException) {
+                _rulesCheckState.value = RulesCheckState.Idle
+                throw e
+            } catch (e: AiQuotaException) {
+                _rulesCheckState.value = RulesCheckState.Error(e.message, isQuotaError = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Rules check failed", e)
+                _rulesCheckState.value = RulesCheckState.Error(
+                    e.localizedMessage ?: "Rules estimate failed. Please try again."
+                )
+            }
+        }
+    }
+
+    fun fixIssueWithAi(issue: RuleIssue?) {
+        val bundle = _activeBundle.value ?: return
+        val rules = bundle.rulesCheck ?: return
+        val platform = _resultTabPlatform.value
+        val content = bundle.postsByPlatform[platform] ?: return
+        val targets = if (issue != null) listOf(issue) else rules.issues.filter { !it.isFixed }
+        if (targets.isEmpty()) return
+
+        refreshConnectivity()
+        if (_isOffline.value) {
+            _rulesCheckState.value = RulesCheckState.Error(
+                "You appear to be offline. Connect to the internet to fix with AI."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _rulesCheckState.value = RulesCheckState.Fixing(issue?.id)
+            try {
+                val fixedContent = aiProvider.fixIssuesWithAi(
+                    post = content,
+                    language = bundle.language,
+                    issuesToFix = targets
+                )
+                val fixedIds = targets.map { it.id }.toSet()
+                val updatedIssues = rules.issues.map { item ->
+                    if (item.id in fixedIds) item.copy(isFixed = true) else item
+                }
+                val allFixed = updatedIssues.all { it.isFixed }
+                val updatedRules = rules.copy(
+                    status = if (allFixed) RuleStatus.LOOKS_OK else rules.status,
+                    summary = if (allFixed) {
+                        "Suggested fixes applied. Re-run check anytime for a fresh estimate."
+                    } else {
+                        rules.summary
+                    },
+                    issues = updatedIssues
+                )
+                val updatedMap = bundle.postsByPlatform.toMutableMap().apply {
+                    put(platform, fixedContent)
+                }
+                val updatedBundle = bundle.copy(
+                    postsByPlatform = updatedMap,
+                    rulesCheck = updatedRules
+                )
+                _activeBundle.value = updatedBundle
+                if (updatedBundle.id > 0L) {
+                    postDao.updatePostContentAndRules(
+                        updatedBundle.id,
+                        LocalJsonCodec.encodePostsMap(updatedBundle.postsByPlatform),
+                        LocalJsonCodec.encodeRulesResult(updatedBundle.rulesCheck)
+                    )
+                }
+                _rulesCheckState.value = RulesCheckState.Idle
+                _snackbarEvents.emit("AI updated your ${platform.displayName} draft")
+            } catch (e: CancellationException) {
+                _rulesCheckState.value = RulesCheckState.Idle
+                throw e
+            } catch (e: AiQuotaException) {
+                _rulesCheckState.value = RulesCheckState.Error(e.message, isQuotaError = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Fix with AI failed", e)
+                _rulesCheckState.value = RulesCheckState.Error(
+                    e.localizedMessage ?: "Could not apply AI fix."
+                )
+            }
+        }
+    }
+
+    fun applyConfirmedAiFieldChange(change: PendingFieldChange): String {
+        return when (change.field) {
+            EditableField.IDEA -> {
+                _ideaText.value = change.newValue
+                "Post idea updated"
+            }
+            EditableField.LANGUAGE -> {
+                val lang = when {
+                    change.newValue.contains("roman", true) -> AppLanguage.ROMAN_URDU
+                    change.newValue.contains("urdu", true) || change.newValue.contains("اردو") -> AppLanguage.URDU
+                    else -> AppLanguage.ENGLISH
+                }
+                _selectedLanguage.value = lang
+                "Language switched to ${lang.displayName}"
+            }
+            EditableField.HOOK,
+            EditableField.SCRIPT,
+            EditableField.CAPTION,
+            EditableField.HASHTAGS -> {
+                val bundle = _activeBundle.value
+                if (bundle == null) {
+                    _ideaText.value = change.newValue
+                    "Saved into Post Idea (no generated draft open)"
+                } else {
+                    val platform = _resultTabPlatform.value
+                    val current = bundle.postsByPlatform[platform] ?: return "No active post to edit"
+                    val updatedPost = when (change.field) {
+                        EditableField.HOOK -> current.copy(hook = change.newValue)
+                        EditableField.SCRIPT -> current.copy(script = change.newValue)
+                        EditableField.CAPTION -> current.copy(titleOrCaption = change.newValue)
+                        EditableField.HASHTAGS -> current.copy(
+                            hashtags = change.newValue.split(Regex("[\\s,]+"))
+                                .map { it.trim() }
+                                .filter { it.isNotBlank() }
+                        )
+                        else -> current
+                    }
+                    val updatedMap = bundle.postsByPlatform.toMutableMap().apply {
+                        put(platform, updatedPost)
+                    }
+                    val updatedBundle = bundle.copy(postsByPlatform = updatedMap)
+                    _activeBundle.value = updatedBundle
+                    if (updatedBundle.id > 0L) {
+                        viewModelScope.launch {
+                            postDao.updatePostContentAndRules(
+                                updatedBundle.id,
+                                LocalJsonCodec.encodePostsMap(updatedBundle.postsByPlatform),
+                                LocalJsonCodec.encodeRulesResult(updatedBundle.rulesCheck)
+                            )
+                        }
+                    }
+                    "${change.field.label} updated for ${platform.displayName}"
+                }
+            }
+        }
+    }
+
+    fun buildScreenContext(currentRoute: String): ScreenContextSnapshot {
+        val bundle = _activeBundle.value
+        val activeTab = _resultTabPlatform.value
+        val activeContent: PlatformPostContent? = bundle?.postsByPlatform?.get(activeTab)
+        return when (currentRoute) {
+            "platform" -> ScreenContextSnapshot(
+                screenName = "Platform",
+                summary = "Screen: Platform chooser. Selected platform: ${_selectedPlatform.value.displayName}. Saved posts count: ${_savedPosts.value.size}."
+            )
+            "upload" -> ScreenContextSnapshot(
+                screenName = "Upload",
+                summary = "Screen: Upload. Platform: ${_selectedPlatform.value.displayName}. Language: ${_selectedLanguage.value.displayName}. Media: ${_selectedMedia.value?.displayName ?: "none"}. Idea: ${_ideaText.value.ifBlank { "empty" }}."
+            )
+            "result" -> ScreenContextSnapshot(
+                screenName = "Result (${activeTab.displayName})",
+                summary = buildString {
+                    appendLine("Screen: Result tab ${activeTab.displayName} (Language: ${bundle?.language?.displayName ?: _selectedLanguage.value.displayName}).")
+                    if (activeContent != null) {
+                        appendLine("Hook: ${activeContent.hook}")
+                        appendLine("Script: ${activeContent.script}")
+                        appendLine("Caption: ${activeContent.titleOrCaption}")
+                        appendLine("Hashtags: ${activeContent.hashtags.joinToString(" ")}")
+                        appendLine("Music mood: ${activeContent.songMood}")
+                    }
+                }.trim()
+            )
+            "rules" -> ScreenContextSnapshot(
+                screenName = "Rules Check",
+                summary = buildString {
+                    val rules = bundle?.rulesCheck
+                    appendLine("Screen: Rules Check for ${activeTab.displayName}.")
+                    if (rules != null) {
+                        appendLine("Status: ${rules.status.label}. Summary: ${rules.summary}")
+                        rules.issues.forEach { issue ->
+                            appendLine("- [${issue.timestamp}] ${issue.reason} (Rule: ${issue.relatedRule})")
+                        }
+                    } else {
+                        appendLine("No check completed yet.")
+                    }
+                }.trim()
+            )
+            else -> ScreenContextSnapshot(
+                screenName = "My Posts & Settings",
+                summary = "Screen: My Posts & Settings. Saved posts: ${_savedPosts.value.size}. Default language: ${settings.value.defaultLanguage.displayName}."
+            )
+        }
+    }
+
+    fun saveRobotPosition(xFraction: Float, yFraction: Float) {
+        viewModelScope.launch {
+            prefs.saveRobotPosition(xFraction, yFraction)
+        }
+    }
+
+    fun saveGitHubRepo(owner: String, repo: String) {
+        viewModelScope.launch {
+            prefs.setGitHubRepo(owner, repo)
+            _snackbarEvents.emit("GitHub release repository saved")
+            if (owner.isNotBlank() && repo.isNotBlank()) {
+                checkForUpdates(silent = false)
+            }
+        }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        val owner = settings.value.githubOwner
+        val repo = settings.value.githubRepo
+        if (owner.isBlank() || repo.isBlank()) {
+            if (!silent) {
+                _updateStatusMessage.value = "Enter your GitHub owner and repo name to check for releases."
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _isCheckingUpdates.value = true
+            if (!silent) _updateStatusMessage.value = null
+            val res = updateManager.checkLatestRelease(owner, repo)
+            _isCheckingUpdates.value = false
+            res.onSuccess { info ->
+                _updateInfo.value = info
+                if (!silent) {
+                    _updateStatusMessage.value = if (info != null) {
+                        "Update available: ${info.versionName}"
+                    } else {
+                        "You're on the latest published version."
+                    }
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Update check failed", err)
+                if (!silent) {
+                    _updateStatusMessage.value = err.localizedMessage ?: "Could not check GitHub releases."
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _updateInfo.value = null
+        _downloadState.value = DownloadState.Idle
+    }
+
+    fun startUpdateDownload() {
+        val info = _updateInfo.value ?: return
+        viewModelScope.launch {
+            _downloadState.value = DownloadState.Downloading(0, 0L, info.apkSizeBytes)
+            updateManager.downloadApk(getApplication(), info).collect { state ->
+                _downloadState.value = state
+            }
+        }
+    }
+
+    fun installDownloadedUpdate(filePath: String) {
+        val launched = updateManager.launchInstaller(getApplication(), filePath)
+        if (!launched) {
+            viewModelScope.launch {
+                _snackbarEvents.emit("Allow 'Install unknown apps' in Settings, then tap Install again.")
+            }
+        }
+    }
+
+    fun deleteAllData(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            postDao.deleteAllPosts()
+            db.chatDao().deleteAllThreads()
+            prefs.clearAll()
+            _activeBundle.value = null
+            _selectedMedia.value = null
+            _ideaText.value = ""
+            _selectedLanguage.value = AppLanguage.ENGLISH
+            _generationState.value = GenerationState.Idle
+            _rulesCheckState.value = RulesCheckState.Idle
+            _updateInfo.value = null
+            _downloadState.value = DownloadState.Idle
+            _snackbarEvents.emit("All local data deleted")
+            onComplete()
+        }
+    }
+}
