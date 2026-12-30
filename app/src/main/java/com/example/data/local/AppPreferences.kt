@@ -16,9 +16,7 @@ data class UserSettings(
     val defaultLanguage: AppLanguage = AppLanguage.ENGLISH,
     val aiConsentAccepted: Boolean = false,
     val robotOffsetXFraction: Float = 0.86f,
-    val robotOffsetYFraction: Float = 0.78f,
-    val githubOwner: String = "",
-    val githubRepo: String = ""
+    val robotOffsetYFraction: Float = 0.78f
 )
 
 class AppPreferences(private val context: Context) {
@@ -27,8 +25,6 @@ class AppPreferences(private val context: Context) {
         val AI_CONSENT_ACCEPTED = booleanPreferencesKey("ai_consent_accepted")
         val ROBOT_X = floatPreferencesKey("robot_offset_x_fraction")
         val ROBOT_Y = floatPreferencesKey("robot_offset_y_fraction")
-        val GITHUB_OWNER = stringPreferencesKey("github_owner")
-        val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
 
     val settings: Flow<UserSettings> = context.studioDataStore.data.map { prefs ->
@@ -38,9 +34,7 @@ class AppPreferences(private val context: Context) {
             ),
             aiConsentAccepted = prefs[Keys.AI_CONSENT_ACCEPTED] ?: false,
             robotOffsetXFraction = (prefs[Keys.ROBOT_X] ?: 0.86f).coerceIn(0.05f, 0.95f),
-            robotOffsetYFraction = (prefs[Keys.ROBOT_Y] ?: 0.78f).coerceIn(0.10f, 0.90f),
-            githubOwner = prefs[Keys.GITHUB_OWNER] ?: "",
-            githubRepo = prefs[Keys.GITHUB_REPO] ?: ""
+            robotOffsetYFraction = (prefs[Keys.ROBOT_Y] ?: 0.78f).coerceIn(0.10f, 0.90f)
         )
     }
 
@@ -56,13 +50,6 @@ class AppPreferences(private val context: Context) {
         context.studioDataStore.edit {
             it[Keys.ROBOT_X] = xFraction.coerceIn(0.05f, 0.95f)
             it[Keys.ROBOT_Y] = yFraction.coerceIn(0.10f, 0.90f)
-        }
-    }
-
-    suspend fun setGitHubRepo(owner: String, repo: String) {
-        context.studioDataStore.edit {
-            it[Keys.GITHUB_OWNER] = owner.trim()
-            it[Keys.GITHUB_REPO] = repo.trim()
         }
     }
 

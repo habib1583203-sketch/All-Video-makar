@@ -16,8 +16,16 @@ android {
     applicationId = "com.aistudio.socialpostmaker.qxvrkp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "H1.0"
+    val ciVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+    val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+    val ciGitHubRepo = System.getenv("GITHUB_REPOSITORY")
+        ?.trim()
+        ?.replace("\\", "\\\\")
+        ?.replace("\"", "\\\"")
+        .orEmpty()
+    versionCode = ciVersionCode ?: 1
+    versionName = ciVersionName ?: "H1.0"
+    buildConfigField("String", "GITHUB_REPOSITORY", "\"$ciGitHubRepo\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -87,10 +95,10 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
-  // implementation(libs.androidx.camera.camera2)
-  // implementation(libs.androidx.camera.core)
-  // implementation(libs.androidx.camera.lifecycle)
-  // implementation(libs.androidx.camera.view)
+  implementation(libs.androidx.camera.camera2)
+  implementation(libs.androidx.camera.core)
+  implementation(libs.androidx.camera.lifecycle)
+  implementation(libs.androidx.camera.view)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)

@@ -3,6 +3,8 @@ package com.example.core
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -163,8 +165,11 @@ object MediaHelper {
                     BitmapFactory.decodeStream(stream, null, decodeOpts)
                 } ?: error("Could not read selected image.")
 
-                val finalBitmap = compressAndScale(decoded, MAX_IMAGE_DIMENSION, 82)
-                if (decoded != finalBitmap) decoded.recycle()
+                val oriented = applyExifRotation(context, uri, decoded)
+                if (decoded != oriented) decoded.recycle()
+
+                val finalBitmap = compressAndScale(oriented, MAX_IMAGE_DIMENSION, 82)
+                if (oriented != finalBitmap) oriented.recycle()
 
                 PreparedMediaPayload(
                     displayName = displayName,
@@ -209,6 +214,28 @@ object MediaHelper {
         val targetW = (src.width * ratio).toInt().coerceAtLeast(1)
         val targetH = (src.height * ratio).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(src, targetW, targetH, true)
+    }
+
+    private fun applyExifRotation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
     private fun compressAndScale(src: Bitmap, maxDim: Int, quality: Int): Bitmap {

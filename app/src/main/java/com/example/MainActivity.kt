@@ -41,6 +41,7 @@ import com.example.ui.components.FloatingAiRobot
 import com.example.ui.components.StudioBackground
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.AiChatOverlay
+import com.example.ui.screens.CameraCaptureScreen
 import com.example.ui.screens.MyPostsScreen
 import com.example.ui.screens.PlatformScreen
 import com.example.ui.screens.ResultScreen
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
 
 private const val ROUTE_PLATFORM = "platform"
 private const val ROUTE_UPLOAD = "upload"
+private const val ROUTE_CAMERA = "camera"
 private const val ROUTE_RESULT = "result"
 private const val ROUTE_RULES = "rules"
 private const val ROUTE_MY_POSTS = "my_posts"
@@ -174,6 +176,7 @@ private fun SocialPostMakerApp(
                     isOffline = isOffline,
                     onBack = { navController.popBackStack() },
                     onMediaPicked = mainViewModel::onMediaPicked,
+                    onOpenCamera = { navController.navigate(ROUTE_CAMERA) },
                     onClearMedia = mainViewModel::clearMedia,
                     onIdeaChanged = mainViewModel::updateIdeaText,
                     onLanguageSelected = mainViewModel::selectLanguage,
@@ -184,6 +187,17 @@ private fun SocialPostMakerApp(
                     },
                     onCancelGeneration = mainViewModel::cancelGeneration,
                     onDismissError = mainViewModel::clearGenerationError
+                )
+            }
+
+            composable(ROUTE_CAMERA) {
+                CameraCaptureScreen(
+                    platform = selectedPlatform,
+                    onBack = { navController.popBackStack() },
+                    onPhotoCaptured = { uri ->
+                        mainViewModel.onMediaPicked(uri)
+                        navController.popBackStack()
+                    }
                 )
             }
 
@@ -230,7 +244,6 @@ private fun SocialPostMakerApp(
                     },
                     onDeletePost = mainViewModel::deleteSavedPost,
                     onDefaultLanguageSelected = mainViewModel::updateDefaultLanguage,
-                    onSaveGitHubRepo = mainViewModel::saveGitHubRepo,
                     onCheckUpdates = { mainViewModel.checkForUpdates(silent = false) },
                     onDeleteAllData = {
                         mainViewModel.deleteAllData {
@@ -241,8 +254,8 @@ private fun SocialPostMakerApp(
             }
         }
 
-        // Draggable Floating AI Robot shown on every screen when chat overlay is closed
-        if (!showAiChat) {
+        // Draggable Floating AI Robot shown on every screen except inside camera viewfinder & chat
+        if (!showAiChat && currentRoute != ROUTE_CAMERA) {
             FloatingAiRobot(
                 savedXFraction = settings.robotOffsetXFraction,
                 savedYFraction = settings.robotOffsetYFraction,

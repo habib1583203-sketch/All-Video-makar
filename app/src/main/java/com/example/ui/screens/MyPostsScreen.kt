@@ -35,9 +35,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,15 +92,12 @@ fun MyPostsScreen(
     onOpenPost: (GeneratedPostBundle) -> Unit,
     onDeletePost: (Long) -> Unit,
     onDefaultLanguageSelected: (AppLanguage) -> Unit,
-    onSaveGitHubRepo: (String, String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDeleteAllData: () -> Unit
 ) {
     val context = LocalContext.current
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
-    var repoOwner by remember(settings.githubOwner) { mutableStateOf(settings.githubOwner) }
-    var repoName by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
 
     val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
@@ -291,7 +285,7 @@ fun MyPostsScreen(
                     }
                 }
 
-                // GitHub Releases Updater Settings
+                // Automatic App Updates (repository baked in at build time)
                 StudioCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -301,85 +295,37 @@ fun MyPostsScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "GitHub Release Updates",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Checks the latest published release on launch (ignores drafts). Current: ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = repoOwner,
-                            onValueChange = { repoOwner = it },
-                            label = { Text("Owner") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AccentCyan,
-                                unfocusedBorderColor = BorderStroke,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = repoName,
-                            onValueChange = { repoName = it },
-                            label = { Text("Repository") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AccentCyan,
-                                unfocusedBorderColor = BorderStroke,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { onSaveGitHubRepo(repoOwner, repoName) },
-                            border = BorderStroke(1.dp, BorderStrokeStrong),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                        ) {
-                            Text("Save Repo", color = TextPrimary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App updates",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Version ${BuildConfig.VERSION_NAME} • Automatic check on launch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
                         }
-                        Button(
-                            onClick = onCheckUpdates,
-                            enabled = !isCheckingUpdates,
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("check_updates_button")
-                        ) {
-                            if (isCheckingUpdates) {
-                                CircularProgressIndicator(
-                                    color = TextPrimary,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else {
-                                Text("Check Now")
-                            }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = onCheckUpdates,
+                        enabled = !isCheckingUpdates,
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("check_updates_button")
+                    ) {
+                        if (isCheckingUpdates) {
+                            CircularProgressIndicator(
+                                color = TextPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Text("Check for updates")
                         }
                     }
                     if (!updateStatusMessage.isNullOrBlank()) {

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -104,6 +105,7 @@ fun UploadScreen(
     isOffline: Boolean,
     onBack: () -> Unit,
     onMediaPicked: (android.net.Uri) -> Unit,
+    onOpenCamera: () -> Unit,
     onClearMedia: () -> Unit,
     onIdeaChanged: (String) -> Unit,
     onLanguageSelected: (AppLanguage) -> Unit,
@@ -192,11 +194,19 @@ fun UploadScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Uses Android Photo Picker — no broad storage permissions needed",
+                                text = "Capture a photo directly or pick from your gallery",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )
                             Spacer(modifier = Modifier.height(16.dp))
+                            PrimaryGradientButton(
+                                text = "Take Photo with Camera",
+                                icon = Icons.Default.PhotoCamera,
+                                enabled = !isGenerating,
+                                onClick = onOpenCamera,
+                                testTag = "open_camera_button"
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -319,6 +329,17 @@ fun UploadScreen(
                                         color = AccentCyan
                                     )
                                 }
+                            }
+                            IconButton(
+                                onClick = onOpenCamera,
+                                enabled = !isGenerating,
+                                modifier = Modifier.testTag("retake_camera_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoCamera,
+                                    contentDescription = "Retake photo with camera",
+                                    tint = AccentCyan
+                                )
                             }
                             IconButton(
                                 onClick = onClearMedia,

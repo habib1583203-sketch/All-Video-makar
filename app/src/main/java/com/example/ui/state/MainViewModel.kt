@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.core.MediaHelper
 import com.example.data.ai.AiQuotaException
 import com.example.data.ai.FirebaseAiProvider
@@ -121,11 +122,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _selectedLanguage.value = s.defaultLanguage
                     hasSyncedDefaultLanguage = true
                 }
-                if (!hasAutoCheckedUpdates && s.githubOwner.isNotBlank() && s.githubRepo.isNotBlank()) {
-                    hasAutoCheckedUpdates = true
-                    checkForUpdates(silent = true)
-                }
             }
+        }
+        if (!hasAutoCheckedUpdates && BuildConfig.GITHUB_REPOSITORY.contains("/")) {
+            hasAutoCheckedUpdates = true
+            checkForUpdates(silent = true)
         }
         refreshConnectivity()
     }
@@ -562,25 +563,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveGitHubRepo(owner: String, repo: String) {
-        viewModelScope.launch {
-            prefs.setGitHubRepo(owner, repo)
-            _snackbarEvents.emit("GitHub release repository saved")
-            if (owner.isNotBlank() && repo.isNotBlank()) {
-                checkForUpdates(silent = false)
-            }
-        }
-    }
-
     fun checkForUpdates(silent: Boolean = false) {
-        val owner = settings.value.githubOwner
-        val repo = settings.value.githubRepo
-        if (owner.isBlank() || repo.isBlank()) {
+        val parts = BuildConfig.GITHUB_REPOSITORY.split("/", limit = 2)
+        if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) {
             if (!silent) {
-                _updateStatusMessage.value = "Enter your GitHub owner and repo name to check for releases."
+                _updateStatusMessage.value = "Update checks activate automatically in GitHub Actions release builds."
             }
             return
         }
+        val owner = parts[0].trim()
+        val repo = parts[1].trim()
 
         viewModelScope.launch {
             _isCheckingUpdates.value = true
@@ -593,7 +585,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _updateStatusMessage.value = if (info != null) {
                         "Update available: ${info.versionName}"
                     } else {
-                        "You're on the latest published version."
+                        "You're on the latest published version (${BuildConfig.VERSION_NAME})."
                     }
                 }
             }.onFailure { err ->
