@@ -50,6 +50,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _shareContextEnabled = MutableStateFlow(true)
     val shareContextEnabled: StateFlow<Boolean> = _shareContextEnabled.asStateFlow()
 
+    private val _lastModelUsed = MutableStateFlow("")
+    val lastModelUsed: StateFlow<String> = _lastModelUsed.asStateFlow()
+
     private var messagesJob: Job? = null
     private var sendJob: Job? = null
 
@@ -84,6 +87,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _isSending.value = false
         _streamingText.value = null
         _errorMessage.value = null
+        _lastModelUsed.value = ""
         _activeThreadId.value = null
         messagesJob?.cancel()
         _messages.value = emptyList()
@@ -168,6 +172,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         is ChatStreamChunk.Complete -> {
                             finalReply = chunk.cleanText
                             proposedChange = chunk.proposedChange
+                            if (chunk.modelUsed.isNotBlank()) {
+                                _lastModelUsed.value = chunk.modelUsed
+                            }
                         }
                     }
                 }

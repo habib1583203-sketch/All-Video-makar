@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="36"
+    android:viewportHeight="36">
+    <!-- Facebook official blue rounded tile with white lowercase f -->
+    <path
+        android:fillColor="#1877F2"
+        android:pathData="M9,0L27,0A9,9 0,0 1,36 9L36,27A9,9 0,0 1,27 36L9,36A9,9 0,0 1,0 27L0,9A9,9 0,0 1,9 0Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.2,28.5V19.6H23.2L23.7,16.1H20.2V13.9C20.2,12.9 20.5,12.2 21.9,12.2H23.8V9.1C23.5,9.0 22.4,8.9 21.1,8.9C18.4,8.9 16.5,10.5 16.5,13.6V16.1H13.5V19.6H16.5V28.5H20.2Z" />
+</vector>

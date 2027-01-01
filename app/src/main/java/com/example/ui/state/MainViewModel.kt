@@ -16,7 +16,9 @@ import com.example.data.local.LocalJsonCodec
 import com.example.data.local.LocalJsonCodec.toDomain
 import com.example.data.local.LocalJsonCodec.toEntity
 import com.example.data.local.UserSettings
+import com.example.data.model.AccentColorOption
 import com.example.data.model.AppLanguage
+import com.example.data.model.ThemeMode
 import com.example.data.model.DownloadState
 import com.example.data.model.EditableField
 import com.example.data.model.GeneratedPostBundle
@@ -49,7 +51,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val postDao = db.savedPostDao()
     private val prefs = AppPreferences(application)
     private val updateManager = GitHubUpdateManager()
-    val aiProvider: SocialAiProvider = FirebaseAiProvider()
+    var aiProvider: SocialAiProvider = FirebaseAiProvider()
+        private set
+
+    internal fun attachAiProvider(provider: SocialAiProvider) {
+        aiProvider = provider
+    }
 
     val settings: StateFlow<UserSettings> = prefs.settings.stateIn(
         scope = viewModelScope,
@@ -62,6 +69,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedPlatform = MutableStateFlow(SocialPlatform.TIKTOK)
     val selectedPlatform: StateFlow<SocialPlatform> = _selectedPlatform.asStateFlow()
+
+    private val _selectedPlatforms = MutableStateFlow<Set<SocialPlatform>>(setOf(SocialPlatform.TIKTOK))
+    val selectedPlatforms: StateFlow<Set<SocialPlatform>> = _selectedPlatforms.asStateFlow()
 
     private val _selectedLanguage = MutableStateFlow(AppLanguage.ENGLISH)
     val selectedLanguage: StateFlow<AppLanguage> = _selectedLanguage.asStateFlow()
@@ -137,7 +147,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectPlatform(platform: SocialPlatform) {
         _selectedPlatform.value = platform
+        _selectedPlatforms.value = setOf(platform)
         _resultTabPlatform.value = platform
+    }
+
+    fun togglePlatformSelection(platform: SocialPlatform) {
+        val current = _selectedPlatforms.value.toMutableSet()
+        if (platform in current) {
+            current.remove(platform)
+        } else {
+            current.add(platform)
+        }
+        _selectedPlatforms.value = current
+        val nextPrimary = if (_selectedPlatform.value in current) {
+            _selectedPlatform.value
+        } else {
+            current.minByOrNull { it.ordinal } ?: platform
+        }
+        _selectedPlatform.value = nextPrimary
+        _resultTabPlatform.value = nextPrimary
+    }
+
+    fun toggleSelectAllPlatforms() {
+        if (_selectedPlatforms.value.size == SocialPlatform.entries.size) {
+            _selectedPlatforms.value = setOf(_selectedPlatform.value)
+        } else {
+            _selectedPlatforms.value = SocialPlatform.entries.toSet()
+        }
     }
 
     fun selectResultTab(platform: SocialPlatform) {
@@ -153,6 +189,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prefs.setDefaultLanguage(language)
             _selectedLanguage.value = language
             _snackbarEvents.emit("Default language set to ${language.displayName}")
+        }
+    }
+
+    fun updateThemeMode(themeMode: ThemeMode) {
+        viewModelScope.launch {
+            prefs.setThemeMode(themeMode)
+        }
+    }
+
+    fun updateAccentColor(accentColor: AccentColorOption) {
+        viewModelScope.launch {
+            prefs.setAccentColor(accentColor)
+        }
+    }
+
+    fun selectHookOption(platform: SocialPlatform, selectedHook: String) {
+        val bundle = _activeBundle.value ?: return
+        val current = bundle.postsByPlatform[platform] ?: return
+        val clean = selectedHook.trim()
+        if (clean.isBlank() || current.hook == clean) return
+        val updatedPost = current.copy(hook = clean)
+        val updatedMap = bundle.postsByPlatform.toMutableMap().apply {
+            put(platform, updatedPost)
+        }
+        val updatedBundle = bundle.copy(postsByPlatform = updatedMap)
+        _activeBundle.value = updatedBundle
+        if (updatedBundle.id > 0L) {
+            viewModelScope.launch {
+                postDao.updatePostContentAndRules(
+                    updatedBundle.id,
+                    LocalJsonCodec.encodePostsMap(updatedBundle.postsByPlatform),
+                    LocalJsonCodec.encodeRulesResult(updatedBundle.rulesCheck)
+                )
+            }
         }
     }
 
@@ -212,6 +282,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        if (_selectedPlatforms.value.isEmpty()) {
+            _generationState.value = GenerationState.Error(
+                "Please select at least one platform to generate for."
+            )
+            return
+        }
+
         if (_selectedMedia.value == null && _ideaText.value.isBlank()) {
             _generationState.value = GenerationState.Error(
                 "Please choose a photo/video or write a short post idea first."
@@ -230,6 +307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startGeneration(variantNumber: Int, onSuccess: () -> Unit) {
         generationJob?.cancel()
+        _rulesCheckState.value = RulesCheckState.Idle
         generationJob = viewModelScope.launch {
             _generationState.value = GenerationState.Running("Starting creator engine...", 0.08f)
             try {
@@ -245,10 +323,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 }
 
+                val targets = _selectedPlatforms.value
+                    .sortedBy { it.ordinal }
+                    .ifEmpty { listOf(_selectedPlatform.value) }
+                val primary = if (_selectedPlatform.value in targets) _selectedPlatform.value else targets.first()
+
                 val bundle = aiProvider.generatePostBundle(
                     media = preparedMedia,
                     mediaUriString = mediaSel?.uri?.toString(),
-                    primaryPlatform = _selectedPlatform.value,
+                    primaryPlatform = primary,
+                    targetPlatforms = targets,
                     language = _selectedLanguage.value,
                     idea = _ideaText.value,
                     variantNumber = variantNumber,
@@ -258,7 +342,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 _activeBundle.value = bundle
-                _resultTabPlatform.value = bundle.primaryPlatform
+                _resultTabPlatform.value = if (_resultTabPlatform.value in bundle.postsByPlatform) {
+                    _resultTabPlatform.value
+                } else {
+                    bundle.primaryPlatform
+                }
                 _generationState.value = GenerationState.Idle
                 onSuccess()
             } catch (e: CancellationException) {
@@ -285,6 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun tryAnotherVersion(onDone: () -> Unit = {}) {
         val current = _activeBundle.value ?: return
         val nextVariant = current.variantNumber + 1
+        _selectedPlatforms.value = current.postsByPlatform.keys.ifEmpty { setOf(current.primaryPlatform) }
         _selectedPlatform.value = _resultTabPlatform.value
         if (_ideaText.value.isBlank() && current.userIdea.isNotBlank()) {
             _ideaText.value = current.userIdea
@@ -295,6 +384,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearGenerationError() {
         if (_generationState.value is GenerationState.Error) {
             _generationState.value = GenerationState.Idle
+        }
+    }
+
+    fun clearRulesError() {
+        if (_rulesCheckState.value is RulesCheckState.Error) {
+            _rulesCheckState.value = RulesCheckState.Idle
         }
     }
 
@@ -316,6 +411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openSavedPost(bundle: GeneratedPostBundle) {
         _activeBundle.value = bundle
         _selectedPlatform.value = bundle.primaryPlatform
+        _selectedPlatforms.value = bundle.postsByPlatform.keys.ifEmpty { setOf(bundle.primaryPlatform) }
         _resultTabPlatform.value = bundle.primaryPlatform
         _selectedLanguage.value = bundle.language
         _ideaText.value = bundle.userIdea
@@ -516,11 +612,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return when (currentRoute) {
             "platform" -> ScreenContextSnapshot(
                 screenName = "Platform",
-                summary = "Screen: Platform chooser. Selected platform: ${_selectedPlatform.value.displayName}. Saved posts count: ${_savedPosts.value.size}."
+                summary = "Screen: Platform chooser. Selected platforms: ${_selectedPlatforms.value.sortedBy { it.ordinal }.joinToString(", ") { it.displayName }}. Saved posts count: ${_savedPosts.value.size}."
             )
             "upload" -> ScreenContextSnapshot(
                 screenName = "Upload",
-                summary = "Screen: Upload. Platform: ${_selectedPlatform.value.displayName}. Language: ${_selectedLanguage.value.displayName}. Media: ${_selectedMedia.value?.displayName ?: "none"}. Idea: ${_ideaText.value.ifBlank { "empty" }}."
+                summary = "Screen: Upload. Target platforms: ${_selectedPlatforms.value.sortedBy { it.ordinal }.joinToString(", ") { it.displayName }}. Language: ${_selectedLanguage.value.displayName}. Media: ${_selectedMedia.value?.displayName ?: "none"}. Idea: ${_ideaText.value.ifBlank { "empty" }}."
             )
             "result" -> ScreenContextSnapshot(
                 screenName = "Result (${activeTab.displayName})",
@@ -563,7 +659,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates(silent: Boolean = false) {
+    fun checkForUpdates(silent: Boolean = false, onUpdateFound: () -> Unit = {}) {
         val parts = BuildConfig.GITHUB_REPOSITORY.split("/", limit = 2)
         if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) {
             if (!silent) {
@@ -574,6 +670,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val owner = parts[0].trim()
         val repo = parts[1].trim()
 
+        refreshConnectivity()
+        if (_isOffline.value) {
+            if (!silent) {
+                _updateStatusMessage.value = "You appear to be offline. Connect to the internet to check for updates."
+            }
+            return
+        }
+
         viewModelScope.launch {
             _isCheckingUpdates.value = true
             if (!silent) _updateStatusMessage.value = null
@@ -581,6 +685,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isCheckingUpdates.value = false
             res.onSuccess { info ->
                 _updateInfo.value = info
+                if (info != null) {
+                    onUpdateFound()
+                }
                 if (!silent) {
                     _updateStatusMessage.value = if (info != null) {
                         "Update available: ${info.versionName}"
@@ -604,6 +711,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startUpdateDownload() {
         val info = _updateInfo.value ?: return
+        refreshConnectivity()
+        if (_isOffline.value) {
+            _downloadState.value = DownloadState.Error(
+                "You appear to be offline. Connect to the internet to download the update."
+            )
+            return
+        }
         viewModelScope.launch {
             _downloadState.value = DownloadState.Downloading(0, 0L, info.apkSizeBytes)
             updateManager.downloadApk(getApplication(), info).collect { state ->

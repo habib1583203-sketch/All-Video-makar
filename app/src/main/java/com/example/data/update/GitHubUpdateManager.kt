@@ -20,6 +20,10 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 class GitHubUpdateManager {
@@ -54,7 +58,10 @@ class GitHubUpdateManager {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     if (response.code == 404) return@use null
-                    error("GitHub check failed (HTTP ${response.code}).")
+                    if (response.code == 403 || response.code == 429) {
+                        error("GitHub update check hit a temporary limit. Please try again later.")
+                    }
+                    error("Could not check GitHub updates (HTTP ${response.code}).")
                 }
 
                 val body = response.body?.string().orEmpty()
@@ -94,6 +101,8 @@ class GitHubUpdateManager {
                     htmlUrl = json.optString("html_url", "https://github.com/$cleanOwner/$cleanRepo/releases")
                 )
             }
+        }.recoverCatching { err ->
+            throw mapFriendlyUpdateException(err)
         }
     }
 
@@ -147,10 +156,16 @@ class GitHubUpdateManager {
                 }
             }
 
+            if (!destFile.exists() || destFile.length() == 0L) {
+                runCatching { destFile.delete() }
+                emit(DownloadState.Error("Downloaded APK file was empty. Please try again."))
+                return@flow
+            }
+
             emit(DownloadState.ReadyToInstall(destFile.absolutePath))
         } catch (e: Exception) {
             runCatching { destFile.delete() }
-            emit(DownloadState.Error(e.localizedMessage ?: "Failed to download update."))
+            emit(DownloadState.Error(mapFriendlyUpdateException(e).message ?: "Failed to download update."))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -181,5 +196,19 @@ class GitHubUpdateManager {
         }
         context.startActivity(installIntent)
         return true
+    }
+
+    private fun mapFriendlyUpdateException(err: Throwable): Exception = when (err) {
+        is UnknownHostException, is ConnectException -> Exception(
+            "You appear to be offline. Connect to the internet to check for or download updates."
+        )
+        is SocketTimeoutException -> Exception(
+            "The GitHub connection timed out. Please try again."
+        )
+        is IOException -> Exception(
+            "Network error while contacting GitHub. Please check your connection and try again."
+        )
+        is Exception -> err
+        else -> Exception("Could not check GitHub updates. Please try again.")
     }
 }

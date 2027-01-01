@@ -26,7 +26,7 @@ data class PreparedMediaPayload(
 object MediaHelper {
     private const val MAX_IMAGE_DIMENSION = 1024
     private const val MAX_VIDEO_FRAME_DIMENSION = 768
-    private const val MAX_VIDEO_FRAMES = 3
+    private const val MAX_VIDEO_FRAMES = 4
 
     fun isNetworkAvailable(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -110,9 +110,10 @@ object MediaHelper {
 
                     val samplePointsUs = if (durationMs > 2_000L) {
                         listOf(
-                            (durationMs * 100L),      // ~10%
-                            (durationMs * 500L),      // ~50%
-                            (durationMs * 850L)       // ~85%
+                            (durationMs * 80L),       // ~8% opening hook
+                            (durationMs * 350L),      // ~35% early body
+                            (durationMs * 650L),      // ~65% mid-late beat
+                            (durationMs * 880L)       // ~88% ending / CTA
                         )
                     } else {
                         listOf(0L)

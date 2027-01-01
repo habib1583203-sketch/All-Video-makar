@@ -1,5 +1,6 @@
 package com.example
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -7,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -15,12 +18,14 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +42,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.configureAppCheck
 import com.example.ui.components.AiPrivacyConsentDialog
-import com.example.ui.components.FloatingAiRobot
 import com.example.ui.components.StudioBackground
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.AiChatOverlay
@@ -50,6 +54,7 @@ import com.example.ui.screens.UploadScreen
 import com.example.ui.state.ChatViewModel
 import com.example.ui.state.MainViewModel
 import com.example.ui.theme.SocialPostMakerTheme
+import com.example.ui.theme.isResolvedDarkTheme
 import kotlinx.coroutines.launch
 
 private const val ROUTE_PLATFORM = "platform"
@@ -66,14 +71,48 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
 
+        val barColor = android.graphics.Color.parseColor("#111214")
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(barColor),
+            navigationBarStyle = SystemBarStyle.dark(barColor)
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
 
         setContent {
-            SocialPostMakerTheme {
-                SocialPostMakerApp()
+            val mainViewModel: MainViewModel = viewModel()
+            val chatViewModel: ChatViewModel = viewModel()
+            val settings by mainViewModel.settings.collectAsStateWithLifecycle()
+            val isDark = isResolvedDarkTheme(settings.themeMode)
+
+            SideEffect {
+                val barColor = android.graphics.Color.parseColor(
+                    if (isDark) "#111214" else "#F7F8FA"
+                )
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(barColor)
+                    } else {
+                        SystemBarStyle.light(barColor, barColor)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(barColor)
+                    } else {
+                        SystemBarStyle.light(barColor, barColor)
+                    }
+                )
+            }
+
+            SocialPostMakerTheme(
+                themeMode = settings.themeMode,
+                accentColor = settings.accentColor
+            ) {
+                SocialPostMakerApp(
+                    mainViewModel = mainViewModel,
+                    chatViewModel = chatViewModel
+                )
             }
         }
     }
@@ -81,8 +120,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun SocialPostMakerApp(
-    mainViewModel: MainViewModel = viewModel(),
-    chatViewModel: ChatViewModel = viewModel()
+    mainViewModel: MainViewModel,
+    chatViewModel: ChatViewModel
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -107,6 +146,7 @@ private fun SocialPostMakerApp(
     val settings by mainViewModel.settings.collectAsStateWithLifecycle()
     val savedPosts by mainViewModel.savedPosts.collectAsStateWithLifecycle()
     val selectedPlatform by mainViewModel.selectedPlatform.collectAsStateWithLifecycle()
+    val selectedPlatforms by mainViewModel.selectedPlatforms.collectAsStateWithLifecycle()
     val selectedLanguage by mainViewModel.selectedLanguage.collectAsStateWithLifecycle()
     val ideaText by mainViewModel.ideaText.collectAsStateWithLifecycle()
     val selectedMedia by mainViewModel.selectedMedia.collectAsStateWithLifecycle()
@@ -128,39 +168,41 @@ private fun SocialPostMakerApp(
     val isSendingChat by chatViewModel.isSending.collectAsStateWithLifecycle()
     val chatError by chatViewModel.errorMessage.collectAsStateWithLifecycle()
     val shareContextEnabled by chatViewModel.shareContextEnabled.collectAsStateWithLifecycle()
-
-    // Open update dialog automatically when user manually checks and finds a newer release
-    LaunchedEffect(updateInfo) {
-        if (updateInfo != null && currentRoute == ROUTE_MY_POSTS) {
-            showUpdateDialog = true
-        }
-    }
+    val lastChatModelUsed by chatViewModel.lastModelUsed.collectAsStateWithLifecycle()
 
     StudioBackground {
+        val transitionSpec = tween<Float>(durationMillis = 210, easing = FastOutSlowInEasing)
+        val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 210, easing = FastOutSlowInEasing)
         NavHost(
             navController = navController,
             startDestination = ROUTE_PLATFORM,
-            enterTransition = { fadeIn() + slideInHorizontally { it / 6 } },
-            exitTransition = { fadeOut() + slideOutHorizontally { -it / 8 } },
-            popEnterTransition = { fadeIn() + slideInHorizontally { -it / 8 } },
-            popExitTransition = { fadeOut() + slideOutHorizontally { it / 6 } }
+            enterTransition = { fadeIn(transitionSpec) + slideInHorizontally(slideSpec) { it / 14 } },
+            exitTransition = { fadeOut(tween(170, easing = FastOutSlowInEasing)) + slideOutHorizontally(slideSpec) { -it / 18 } },
+            popEnterTransition = { fadeIn(transitionSpec) + slideInHorizontally(slideSpec) { -it / 18 } },
+            popExitTransition = { fadeOut(tween(170, easing = FastOutSlowInEasing)) + slideOutHorizontally(slideSpec) { it / 14 } }
         ) {
             composable(ROUTE_PLATFORM) {
                 PlatformScreen(
-                    selectedPlatform = selectedPlatform,
+                    selectedPlatforms = selectedPlatforms,
                     savedPostCount = savedPosts.size,
                     isOffline = isOffline,
                     updateInfo = updateInfo,
-                    onPlatformSelected = { platform ->
-                        mainViewModel.selectPlatform(platform)
+                    onTogglePlatform = mainViewModel::togglePlatformSelection,
+                    onToggleSelectAll = mainViewModel::toggleSelectAllPlatforms,
+                    onContinue = {
                         mainViewModel.refreshConnectivity()
                         navController.navigate(ROUTE_UPLOAD)
                     },
                     onOpenMyPosts = {
+                        mainViewModel.refreshConnectivity()
                         navController.navigate(ROUTE_MY_POSTS)
                     },
                     onOpenUpdateDialog = {
                         showUpdateDialog = true
+                    },
+                    onOpenAiChat = {
+                        mainViewModel.refreshConnectivity()
+                        showAiChat = true
                     }
                 )
             }
@@ -168,11 +210,11 @@ private fun SocialPostMakerApp(
             composable(ROUTE_UPLOAD) {
                 UploadScreen(
                     platform = selectedPlatform,
+                    selectedPlatforms = selectedPlatforms,
                     selectedMedia = selectedMedia,
                     ideaText = ideaText,
                     selectedLanguage = selectedLanguage,
                     generationState = generationState,
-                    consentAccepted = settings.aiConsentAccepted,
                     isOffline = isOffline,
                     onBack = { navController.popBackStack() },
                     onMediaPicked = mainViewModel::onMediaPicked,
@@ -186,7 +228,11 @@ private fun SocialPostMakerApp(
                         }
                     },
                     onCancelGeneration = mainViewModel::cancelGeneration,
-                    onDismissError = mainViewModel::clearGenerationError
+                    onDismissError = mainViewModel::clearGenerationError,
+                    onOpenAiChat = {
+                        mainViewModel.refreshConnectivity()
+                        showAiChat = true
+                    }
                 )
             }
 
@@ -215,7 +261,13 @@ private fun SocialPostMakerApp(
                     onOpenRulesCheck = {
                         navController.navigate(ROUTE_RULES)
                     },
-                    onDismissError = mainViewModel::clearGenerationError
+                    onDismissError = mainViewModel::clearGenerationError,
+                    onCancelGeneration = mainViewModel::cancelGeneration,
+                    onOpenAiChat = {
+                        mainViewModel.refreshConnectivity()
+                        showAiChat = true
+                    },
+                    onSelectHookOption = mainViewModel::selectHookOption
                 )
             }
 
@@ -227,7 +279,12 @@ private fun SocialPostMakerApp(
                     onBack = { navController.popBackStack() },
                     onRunCheck = mainViewModel::runRulesCheck,
                     onFixIssue = { issue -> mainViewModel.fixIssueWithAi(issue) },
-                    onFixAll = { mainViewModel.fixIssueWithAi(null) }
+                    onFixAll = { mainViewModel.fixIssueWithAi(null) },
+                    onDismissError = mainViewModel::clearRulesError,
+                    onOpenAiChat = {
+                        mainViewModel.refreshConnectivity()
+                        showAiChat = true
+                    }
                 )
             }
 
@@ -244,31 +301,34 @@ private fun SocialPostMakerApp(
                     },
                     onDeletePost = mainViewModel::deleteSavedPost,
                     onDefaultLanguageSelected = mainViewModel::updateDefaultLanguage,
-                    onCheckUpdates = { mainViewModel.checkForUpdates(silent = false) },
+                    onThemeModeSelected = mainViewModel::updateThemeMode,
+                    onAccentColorSelected = mainViewModel::updateAccentColor,
+                    onCheckUpdates = {
+                        mainViewModel.checkForUpdates(
+                            silent = false,
+                            onUpdateFound = { showUpdateDialog = true }
+                        )
+                    },
                     onDeleteAllData = {
                         mainViewModel.deleteAllData {
                             navController.popBackStack(ROUTE_PLATFORM, inclusive = false)
                         }
+                    },
+                    onOpenAiChat = {
+                        mainViewModel.refreshConnectivity()
+                        showAiChat = true
                     }
                 )
             }
         }
 
-        // Draggable Floating AI Robot shown on every screen except inside camera viewfinder & chat
-        if (!showAiChat && currentRoute != ROUTE_CAMERA) {
-            FloatingAiRobot(
-                savedXFraction = settings.robotOffsetXFraction,
-                savedYFraction = settings.robotOffsetYFraction,
-                onPositionChanged = mainViewModel::saveRobotPosition,
-                onClick = { showAiChat = true }
-            )
-        }
-
         // Full-Screen Modular AI Chat Overlay
         AnimatedVisibility(
             visible = showAiChat,
-            enter = fadeIn() + slideInVertically { it / 5 },
-            exit = fadeOut() + slideOutVertically { it / 5 }
+            enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 10 },
+            exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 10 }
         ) {
             BackHandler(enabled = showAiChat) {
                 showAiChat = false
@@ -276,6 +336,7 @@ private fun SocialPostMakerApp(
             val contextSnapshot = remember(
                 currentRoute,
                 selectedPlatform,
+                selectedPlatforms,
                 selectedLanguage,
                 ideaText,
                 selectedMedia,
@@ -296,6 +357,7 @@ private fun SocialPostMakerApp(
                 shareContextEnabled = shareContextEnabled,
                 screenContext = contextSnapshot,
                 preferredLanguage = selectedLanguage,
+                lastModelUsed = lastChatModelUsed,
                 onClose = { showAiChat = false },
                 onNewChat = chatViewModel::startNewChat,
                 onSelectThread = chatViewModel::selectThread,
@@ -346,6 +408,7 @@ private fun SocialPostMakerApp(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             contentAlignment = Alignment.BottomCenter
         ) {

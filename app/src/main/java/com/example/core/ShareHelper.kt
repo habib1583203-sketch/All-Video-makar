@@ -5,10 +5,17 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import com.example.data.model.GeneratedPostBundle
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 object ShareHelper {
     private var activeToast: Toast? = null
@@ -48,6 +55,62 @@ object ShareHelper {
         context.startActivity(Intent.createChooser(intent, "Share post"))
     }
 
+    fun buildExportFileName(bundle: GeneratedPostBundle): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date(bundle.createdAtMs))
+        val prefix = if (bundle.postsByPlatform.size > 1) {
+            "social_posts"
+        } else {
+            "${bundle.primaryPlatform.id}_post"
+        }
+        return "${prefix}_${stamp}_v${bundle.variantNumber}.txt"
+    }
+
+    fun formatExportDocument(bundle: GeneratedPostBundle): String = buildString {
+        val formattedDate = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+            .format(Date(bundle.createdAtMs))
+        appendLine("Social Post Maker AI")
+        appendLine("Version: ${bundle.variantNumber}")
+        appendLine("Language: ${bundle.language.displayName}")
+        appendLine("Created: $formattedDate")
+        if (bundle.userIdea.isNotBlank()) {
+            appendLine("Idea: ${bundle.userIdea}")
+        }
+        appendLine()
+        appendLine("====================")
+        appendLine()
+        append(bundle.formatAllPlatformsForSharing())
+        appendLine()
+    }.trim()
+
+    fun writeTextToUri(context: Context, uri: Uri, content: String): Result<Unit> = runCatching {
+        val stream = context.contentResolver.openOutputStream(uri)
+            ?: error("Could not open destination file for writing.")
+        stream.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+            out.flush()
+        }
+    }
+
+    fun shareTextFile(context: Context, fileName: String, content: String): Result<Unit> = runCatching {
+        val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val exportFile = File(sharedDir, fileName)
+        exportFile.writeText(content, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            exportFile
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, fileName)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share text file"))
+    }
+
     fun shareToWhatsApp(context: Context, body: String) {
         val pm = context.packageManager
         val whatsAppPackage = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
@@ -82,3 +145,4 @@ object ShareHelper {
         shareText(context, "Social Post", body)
     }
 }
+

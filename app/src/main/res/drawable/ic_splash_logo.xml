@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp flat white rounded post bubble matching the launcher icon -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,30 L74,30 C77.31,30 80,32.69 80,36 L80,62 C80,65.31 77.31,68 74,68 L48,68 L36,77 L36,68 L34,68 C30.69,68 28,65.31 28,62 L28,36 C28,32.69 30.69,30 34,30 Z" />
+    <!-- Flat coral-orange #FF5A36 play mark inside -->
+    <path
+        android:fillColor="#FF5A36"
+        android:pathData="M48,40.5 L64,49 L48,57.5 Z" />
+</vector>

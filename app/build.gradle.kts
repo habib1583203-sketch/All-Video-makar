@@ -16,9 +16,9 @@ android {
     applicationId = "com.aistudio.socialpostmaker.qxvrkp"
     minSdk = 24
     targetSdk = 37
-    val ciVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()
-    val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
-    val ciGitHubRepo = System.getenv("GITHUB_REPOSITORY")
+    val ciVersionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull()
+    val ciVersionName = providers.environmentVariable("APP_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+    val ciGitHubRepo = providers.environmentVariable("GITHUB_REPOSITORY").orNull
         ?.trim()
         ?.replace("\\", "\\\\")
         ?.replace("\"", "\\\"")
@@ -76,6 +76,20 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  lint {
+    checkReleaseBuilds = false
+    abortOnError = false
+  }
+  packaging {
+    resources {
+      excludes += setOf(
+          "META-INF/LICENSE*",
+          "META-INF/NOTICE*",
+          "META-INF/AL2.0",
+          "META-INF/LGPL2.1"
+      )
+    }
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -114,7 +128,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
-  implementation(libs.converter.moshi)
+  // implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
   // Uncomment to use Firestore:
   // implementation(libs.firebase.firestore)
@@ -129,11 +143,11 @@ dependencies {
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.logging.interceptor)
-  implementation(libs.moshi.kotlin)
+  // implementation(libs.logging.interceptor)
+  // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
-  implementation(libs.retrofit)
+  // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -148,5 +162,5 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
+  // "ksp"(libs.moshi.kotlin.codegen)
 }

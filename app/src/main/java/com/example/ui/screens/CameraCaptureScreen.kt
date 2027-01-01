@@ -90,17 +90,13 @@ import coil.compose.AsyncImage
 import com.example.data.model.SocialPlatform
 import com.example.ui.components.PrimaryGradientButton
 import com.example.ui.components.StudioCard
-import com.example.ui.theme.AccentCyan
-import com.example.ui.theme.AccentLavender
-import com.example.ui.theme.BgGradientBottom
-import com.example.ui.theme.BorderStrokeStrong
-import com.example.ui.theme.PrimaryBlue
-import com.example.ui.theme.PrimaryViolet
+import com.example.ui.theme.PlatformAccent
+import com.example.ui.theme.PlatformBg
+import com.example.ui.theme.PlatformDivider
+import com.example.ui.theme.PlatformSurface
+import com.example.ui.theme.PlatformTextPrimary
+import com.example.ui.theme.PlatformTextSecondary
 import com.example.ui.theme.StatusDanger
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -228,7 +224,7 @@ fun CameraCaptureScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgGradientBottom)
+            .background(if (hasCameraPermission && capturedUri == null && cameraError == null) Color.Black else PlatformBg)
     ) {
         when {
             !hasCameraPermission -> {
@@ -329,20 +325,20 @@ fun CameraCaptureScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Close camera",
-                                tint = TextPrimary
+                                tint = Color.White
                             )
                         }
                     }
 
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Color.Black.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, AccentLavender.copy(alpha = 0.45f))
+                        color = Color.Black.copy(alpha = 0.6f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                     ) {
                         Text(
                             text = "${platform.displayName} • ${platform.recommendedAspect}",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                color = TextPrimary,
+                                color = Color.White,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -351,8 +347,8 @@ fun CameraCaptureScreen(
 
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                        color = Color.Black.copy(alpha = 0.6f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
                     ) {
                         IconButton(
                             enabled = hasFlashUnit,
@@ -373,7 +369,11 @@ fun CameraCaptureScreen(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = "Toggle flash",
-                                tint = if (!hasFlashUnit) TextMuted else if (flashMode == ImageCapture.FLASH_MODE_OFF) TextSecondary else AccentCyan
+                                tint = when {
+                                    !hasFlashUnit -> Color.White.copy(alpha = 0.38f)
+                                    flashMode == ImageCapture.FLASH_MODE_OFF -> Color.White.copy(alpha = 0.85f)
+                                    else -> PlatformAccent
+                                }
                             )
                         }
                     }
@@ -407,7 +407,7 @@ fun CameraCaptureScreen(
                                 .clip(CircleShape)
                                 .border(
                                     width = 4.dp,
-                                    brush = Brush.linearGradient(listOf(PrimaryViolet, PrimaryBlue, AccentCyan)),
+                                    color = if (isCapturing) PlatformAccent else Color.White,
                                     shape = CircleShape
                                 )
                                 .clickable(enabled = !isCapturing) {
@@ -434,7 +434,7 @@ fun CameraCaptureScreen(
                         ) {
                             if (isCapturing) {
                                 CircularProgressIndicator(
-                                    color = AccentCyan,
+                                    color = PlatformAccent,
                                     strokeWidth = 3.dp,
                                     modifier = Modifier.size(32.dp)
                                 )
@@ -451,8 +451,8 @@ fun CameraCaptureScreen(
                         // Switch Front/Back Camera
                         Surface(
                             shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                            color = Color.Black.copy(alpha = 0.6f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                             modifier = Modifier.size(56.dp)
                         ) {
                             IconButton(
@@ -469,7 +469,7 @@ fun CameraCaptureScreen(
                                 Icon(
                                     imageVector = Icons.Default.Cameraswitch,
                                     contentDescription = "Switch camera",
-                                    tint = TextPrimary,
+                                    tint = Color.White,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -498,8 +498,8 @@ private fun CapturedPhotoReview(
 
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = Color.Black.copy(alpha = 0.6f),
-            border = BorderStroke(1.dp, BorderStrokeStrong),
+            color = Color.Black.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -508,7 +508,7 @@ private fun CapturedPhotoReview(
             Text(
                 text = "Preview for ${platform.displayName}",
                 style = MaterialTheme.typography.labelMedium.copy(
-                    color = TextPrimary,
+                    color = Color.White,
                     fontWeight = FontWeight.SemiBold
                 ),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -535,7 +535,7 @@ private fun CapturedPhotoReview(
                 OutlinedButton(
                     onClick = onRetake,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -581,8 +581,8 @@ private fun CameraPermissionView(
     ) {
         StudioCard(
             modifier = Modifier.widthIn(max = 420.dp),
-            containerColor = SurfaceCard,
-            borderColor = BorderStrokeStrong
+            containerColor = PlatformSurface,
+            borderColor = PlatformDivider
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -592,13 +592,13 @@ private fun CameraPermissionView(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(PrimaryViolet.copy(alpha = 0.2f)),
+                        .background(PlatformAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.PhotoCamera,
                         contentDescription = null,
-                        tint = AccentLavender,
+                        tint = PlatformAccent,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -606,13 +606,14 @@ private fun CameraPermissionView(
                 Text(
                     text = "Camera access needed",
                     style = MaterialTheme.typography.headlineMedium,
+                    color = PlatformTextPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Allow camera access to capture a photo directly inside the app for your ${platform.displayName} post. Photos stay inside the app until you choose to generate.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = PlatformTextSecondary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(20.dp))
@@ -625,24 +626,24 @@ private fun CameraPermissionView(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onOpenSettings,
-                    border = BorderStroke(1.dp, BorderStrokeStrong),
+                    border = BorderStroke(1.dp, PlatformDivider),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Open App Settings", color = TextSecondary)
+                    Text("Open App Settings", color = PlatformTextSecondary)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onBack,
-                    border = BorderStroke(1.dp, BorderStrokeStrong.copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, PlatformDivider),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Back to Upload", color = TextPrimary)
+                    Text("Back to Upload", color = PlatformTextPrimary)
                 }
             }
         }
@@ -680,13 +681,14 @@ private fun CameraErrorView(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "Camera unavailable",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PlatformTextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = errorMessage,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = PlatformTextSecondary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(18.dp))
@@ -698,13 +700,13 @@ private fun CameraErrorView(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onBack,
-                    border = BorderStroke(1.dp, BorderStrokeStrong),
+                    border = BorderStroke(1.dp, PlatformDivider),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Back to Upload", color = TextPrimary)
+                    Text("Back to Upload", color = PlatformTextPrimary)
                 }
             }
         }

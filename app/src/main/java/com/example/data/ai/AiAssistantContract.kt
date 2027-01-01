@@ -23,6 +23,7 @@ interface SocialAiProvider {
         media: PreparedMediaPayload?,
         mediaUriString: String?,
         primaryPlatform: SocialPlatform,
+        targetPlatforms: List<SocialPlatform> = SocialPlatform.entries,
         language: AppLanguage,
         idea: String,
         variantNumber: Int,
@@ -54,7 +55,8 @@ sealed interface ChatStreamChunk {
     data class TextDelta(val text: String) : ChatStreamChunk
     data class Complete(
         val cleanText: String,
-        val proposedChange: PendingFieldChange?
+        val proposedChange: PendingFieldChange?,
+        val modelUsed: String = ""
     ) : ChatStreamChunk
 }
 
@@ -76,7 +78,7 @@ object ExternalAiConnectorRegistry {
     val plannedConnector = ExternalConnectorDescriptor(
         id = "external_companion_v1",
         title = "Connect AI app (coming later)",
-        statusLabel = "Built-in Firebase AI Logic active",
+        statusLabel = "Free-tier Gemini active (no 3rd-party key embedded)",
         isAvailable = false
     )
 }

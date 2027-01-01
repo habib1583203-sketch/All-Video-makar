@@ -53,6 +53,8 @@ object LocalJsonCodec {
                 put("hashtags", JSONArray(content.hashtags))
                 put("songMood", content.songMood)
                 put("musicSearchWords", JSONArray(content.musicSearchWords))
+                put("hookOptions", JSONArray(content.hookOptions))
+                put("visualSummary", content.visualSummary)
             }
             root.put(platform.id, obj)
         }
@@ -71,7 +73,9 @@ object LocalJsonCodec {
                 titleOrCaption = obj.optString("titleOrCaption", ""),
                 hashtags = obj.optJSONArray("hashtags").toStringList(),
                 songMood = obj.optString("songMood", ""),
-                musicSearchWords = obj.optJSONArray("musicSearchWords").toStringList()
+                musicSearchWords = obj.optJSONArray("musicSearchWords").toStringList(),
+                hookOptions = obj.optJSONArray("hookOptions").toStringList(),
+                visualSummary = obj.optString("visualSummary", "")
             )
         }
         return result

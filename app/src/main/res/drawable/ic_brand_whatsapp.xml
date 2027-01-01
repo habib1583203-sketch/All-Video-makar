@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="36"
+    android:viewportHeight="36">
+    <!-- WhatsApp official green rounded tile with white speech bubble and phone handset -->
+    <path
+        android:fillColor="#25D366"
+        android:pathData="M9,0L27,0A9,9 0,0 1,36 9L36,27A9,9 0,0 1,27 36L9,36A9,9 0,0 1,0 27L0,9A9,9 0,0 1,9 0Z" />
+    <!-- Outer speech bubble outline -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineJoin="round"
+        android:pathData="M18,8.5C12.8,8.5 8.6,12.6 8.6,17.7C8.6,19.5 9.1,21.2 10.0,22.6L8.8,27.0L13.4,25.8C14.8,26.5 16.3,26.9 18,26.9C23.2,26.9 27.4,22.8 27.4,17.7C27.4,12.6 23.2,8.5 18,8.5Z" />
+    <!-- Inner handset silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.7,13.4C14.4,13.4 13.9,13.5 13.6,13.9C13.3,14.2 12.6,14.8 12.6,16.1C12.6,17.4 13.6,18.7 13.7,18.9C13.9,19.1 15.6,21.8 18.4,22.8C20.7,23.7 21.2,23.5 21.7,23.4C22.2,23.4 23.4,22.7 23.6,22.1C23.9,21.5 23.9,20.9 23.8,20.8C23.7,20.7 23.5,20.6 23.1,20.4C22.8,20.3 21.2,19.5 20.9,19.4C20.6,19.3 20.4,19.2 20.2,19.5C20.0,19.8 19.4,20.5 19.2,20.7C19.0,20.9 18.9,20.9 18.5,20.7C18.2,20.6 17.1,20.2 15.8,19.0C14.8,18.1 14.1,17.0 13.9,16.7C13.7,16.4 13.9,16.2 14.1,16.0C14.2,15.9 14.4,15.6 14.6,15.4C14.7,15.2 14.8,15.0 14.9,14.8C15.0,14.6 14.9,14.4 14.9,14.3C14.8,14.1 14.2,12.7 13.9,12.0Z" />
+</vector>

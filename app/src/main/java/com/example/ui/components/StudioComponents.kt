@@ -7,8 +7,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,23 +24,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,14 +49,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,32 +71,17 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.DownloadState
 import com.example.data.model.SocialPlatform
 import com.example.data.model.UpdateInfo
-import com.example.ui.theme.AccentCyan
-import com.example.ui.theme.AccentLavender
-import com.example.ui.theme.BorderStroke
-import com.example.ui.theme.BorderStrokeStrong
-import com.example.ui.theme.FacebookAccent
-import com.example.ui.theme.InstagramEnd
-import com.example.ui.theme.InstagramMid
-import com.example.ui.theme.InstagramStart
-import com.example.ui.theme.PrimaryBlue
-import com.example.ui.theme.PrimaryViolet
+import com.example.ui.theme.PlatformAccent
+import com.example.ui.theme.PlatformBg
+import com.example.ui.theme.PlatformDivider
+import com.example.ui.theme.PlatformSurface
+import com.example.ui.theme.PlatformTextMuted
+import com.example.ui.theme.PlatformTextPrimary
+import com.example.ui.theme.PlatformTextSecondary
 import com.example.ui.theme.StatusDanger
-import com.example.ui.theme.StatusDangerBg
 import com.example.ui.theme.StatusOk
 import com.example.ui.theme.StatusRisky
-import com.example.ui.theme.StatusRiskyBg
-import com.example.ui.theme.StudioBrushes
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceCardElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.TikTokAccent
-import com.example.ui.theme.TikTokSecondary
 import com.example.ui.theme.UrduFontFamily
-import com.example.ui.theme.WhatsAppAccent
-import com.example.ui.theme.YouTubeAccent
 
 @Composable
 fun StudioBackground(
@@ -110,7 +91,7 @@ fun StudioBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(StudioBrushes.backgroundGradient)
+            .background(PlatformBg)
     ) {
         content()
     }
@@ -119,13 +100,13 @@ fun StudioBackground(
 @Composable
 fun StudioCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = SurfaceCard,
-    borderColor: Color = BorderStroke,
+    containerColor: Color = PlatformSurface,
+    borderColor: Color = PlatformDivider,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(12.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -151,55 +132,46 @@ fun PrimaryGradientButton(
     testTag: String? = null
 ) {
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(16.dp)
-    val bgBrush = if (enabled) {
-        StudioBrushes.primaryGradient
-    } else {
-        Brush.horizontalGradient(listOf(SurfaceCardElevated, SurfaceCardElevated))
-    }
-
-    Box(
+    Button(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = PlatformAccent,
+            contentColor = Color.White,
+            disabledContainerColor = PlatformDivider,
+            disabledContentColor = PlatformTextMuted
+        ),
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            disabledElevation = 0.dp
+        ),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .clip(shape)
-            .background(bgBrush)
-            .border(
-                width = 1.dp,
-                color = if (enabled) Color.White.copy(alpha = 0.14f) else BorderStroke,
-                shape = shape
-            )
+            .heightIn(min = 50.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .clickable(enabled = enabled) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (enabled) TextPrimary else TextMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (enabled) TextPrimary else TextMuted
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
             )
+            Spacer(modifier = Modifier.width(8.dp))
         }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -210,46 +182,98 @@ fun StudioTopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("top_bar_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = TextPrimary
-                )
+    Column(modifier = Modifier.fillMaxWidth().background(PlatformBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("top_bar_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = PlatformTextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            } else {
+                Spacer(modifier = Modifier.width(12.dp))
             }
-            Spacer(modifier = Modifier.width(4.dp))
-        } else {
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PlatformTextPrimary
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = PlatformTextSecondary,
+                            fontSize = 13.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (actions != null) {
+                actions()
             }
         }
-        if (actions != null) {
-            actions()
+        HorizontalDivider(thickness = 0.75.dp, color = PlatformDivider)
+    }
+}
+
+@Composable
+fun TopBarAiButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "top_bar_ai_button"
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .semantics { contentDescription = "Open AI assistant" }
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = PlatformSurface,
+            border = BorderStroke(1.dp, PlatformDivider),
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "AI",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        color = PlatformAccent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        letterSpacing = 0.5.sp
+                    )
+                )
+            }
         }
     }
 }
@@ -259,25 +283,24 @@ fun OfflineBanner(visible: Boolean, modifier: Modifier = Modifier) {
     if (!visible) return
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = StatusRiskyBg,
-        border = BorderStroke(1.dp, StatusRisky.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(10.dp),
+        color = PlatformSurface,
+        border = BorderStroke(1.dp, PlatformDivider)
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Default.CloudOff,
+                imageVector = Icons.Outlined.CloudOff,
                 contentDescription = "Offline",
-                tint = StatusRisky,
-                modifier = Modifier.size(20.dp)
+                tint = PlatformTextSecondary,
+                modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = stringResource(R.string.offline_message),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextPrimary
+                style = MaterialTheme.typography.bodySmall.copy(color = PlatformTextSecondary)
             )
         }
     }
@@ -290,19 +313,20 @@ fun ErrorBanner(
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val accent = if (isQuota) StatusRisky else StatusDanger
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isQuota) StatusRiskyBg else StatusDangerBg,
-        border = BorderStroke(1.dp, if (isQuota) StatusRisky else StatusDanger)
+        shape = RoundedCornerShape(10.dp),
+        color = PlatformSurface,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary),
+                style = MaterialTheme.typography.bodySmall.copy(color = PlatformTextPrimary),
                 modifier = Modifier.weight(1f)
             )
             if (onDismiss != null) {
@@ -310,7 +334,7 @@ fun ErrorBanner(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Dismiss", color = if (isQuota) StatusRisky else StatusDanger)
+                    Text("Dismiss", color = accent)
                 }
             }
         }
@@ -320,12 +344,12 @@ fun ErrorBanner(
 @Composable
 fun ShimmerBlock(
     modifier: Modifier = Modifier,
-    height: Dp = 18.dp,
-    cornerRadius: Dp = 8.dp
+    height: Dp = 16.dp,
+    cornerRadius: Dp = 6.dp
 ) {
     val transition = rememberInfiniteTransition(label = "shimmer")
     val alpha by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.4f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 850, easing = LinearEasing),
@@ -339,61 +363,48 @@ fun ShimmerBlock(
             .height(height)
             .alpha(alpha)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(SurfaceCardElevated)
+            .background(PlatformDivider)
     )
 }
 
 @Composable
 fun SkeletonCard(modifier: Modifier = Modifier) {
-    StudioCard(modifier = modifier) {
+    StudioCard(
+        modifier = modifier,
+        containerColor = PlatformSurface,
+        borderColor = PlatformDivider
+    ) {
         ShimmerBlock(modifier = Modifier.fillMaxWidth(0.4f), height = 14.dp)
         Spacer(modifier = Modifier.height(12.dp))
-        ShimmerBlock(height = 18.dp)
+        ShimmerBlock(height = 16.dp)
         Spacer(modifier = Modifier.height(8.dp))
-        ShimmerBlock(modifier = Modifier.fillMaxWidth(0.85f), height = 16.dp)
+        ShimmerBlock(modifier = Modifier.fillMaxWidth(0.85f), height = 14.dp)
         Spacer(modifier = Modifier.height(8.dp))
-        ShimmerBlock(modifier = Modifier.fillMaxWidth(0.6f), height = 16.dp)
+        ShimmerBlock(modifier = Modifier.fillMaxWidth(0.6f), height = 14.dp)
     }
 }
 
 @Composable
 fun PlatformIconBadge(
     platform: SocialPlatform,
-    size: Dp = 44.dp,
-    iconSize: Dp = 22.dp
+    size: Dp = 38.dp,
+    iconSize: Dp = 20.dp
 ) {
-    val (brush, icon) = when (platform) {
-        SocialPlatform.TIKTOK -> Brush.linearGradient(
-            listOf(TikTokSecondary, Color(0xFF1A1F33), TikTokAccent)
-        ) to Icons.Default.MusicNote
-        SocialPlatform.YOUTUBE -> Brush.linearGradient(
-            listOf(YouTubeAccent, Color(0xFFB91C1C))
-        ) to Icons.Default.PlayArrow
-        SocialPlatform.INSTAGRAM -> Brush.linearGradient(
-            listOf(InstagramStart, InstagramMid, InstagramEnd)
-        ) to Icons.Rounded.PhotoCamera
-        SocialPlatform.FACEBOOK -> Brush.linearGradient(
-            listOf(FacebookAccent, PrimaryBlue)
-        ) to Icons.Default.Public
-        SocialPlatform.WHATSAPP_STATUS -> Brush.linearGradient(
-            listOf(WhatsAppAccent, Color(0xFF16A34A))
-        ) to Icons.Rounded.ChatBubble
+    val logoRes = when (platform) {
+        SocialPlatform.TIKTOK -> R.drawable.ic_brand_tiktok
+        SocialPlatform.YOUTUBE -> R.drawable.ic_brand_youtube
+        SocialPlatform.INSTAGRAM -> R.drawable.ic_brand_instagram
+        SocialPlatform.FACEBOOK -> R.drawable.ic_brand_facebook
+        SocialPlatform.WHATSAPP_STATUS -> R.drawable.ic_brand_whatsapp
     }
-
-    Box(
+    Image(
+        painter = painterResource(id = logoRes),
+        contentDescription = platform.displayName,
+        contentScale = ContentScale.Fit,
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp))
-            .background(brush),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = platform.displayName,
-            tint = Color.White,
-            modifier = Modifier.size(iconSize)
-        )
-    }
+            .clip(RoundedCornerShape(8.dp))
+    )
 }
 
 @Composable
@@ -429,31 +440,35 @@ fun AiPrivacyConsentDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCardElevated,
+        containerColor = PlatformSurface,
         icon = {
             Icon(
-                imageVector = Icons.Default.VerifiedUser,
+                imageVector = Icons.Outlined.VerifiedUser,
                 contentDescription = null,
-                tint = AccentLavender,
-                modifier = Modifier.size(32.dp)
+                tint = PlatformAccent,
+                modifier = Modifier.size(28.dp)
             )
         },
         title = {
             Text(
                 text = stringResource(R.string.upload_privacy_title),
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge.copy(color = PlatformTextPrimary)
             )
         },
         text = {
             Text(
                 text = stringResource(R.string.upload_privacy_body),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium.copy(color = PlatformTextSecondary)
             )
         },
         confirmButton = {
             Button(
                 onClick = onAccept,
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryViolet),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PlatformAccent,
+                    contentColor = Color.White
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("consent_accept_button")
@@ -466,7 +481,7 @@ fun AiPrivacyConsentDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancel", color = TextSecondary)
+                Text("Cancel", color = PlatformTextSecondary)
             }
         }
     )
@@ -482,26 +497,26 @@ fun UpdateAvailableDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCardElevated,
+        containerColor = PlatformSurface,
         icon = {
             Icon(
-                imageVector = Icons.Default.Download,
+                imageVector = Icons.Outlined.Download,
                 contentDescription = null,
-                tint = AccentCyan,
-                modifier = Modifier.size(30.dp)
+                tint = PlatformAccent,
+                modifier = Modifier.size(28.dp)
             )
         },
         title = {
             Text(
                 text = "Update available (${update.versionName})",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge.copy(color = PlatformTextPrimary)
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = update.releaseNotes.take(400),
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium.copy(color = PlatformTextSecondary)
                 )
                 when (downloadState) {
                     is DownloadState.Downloading -> {
@@ -511,28 +526,25 @@ fun UpdateAvailableDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = AccentCyan,
-                            trackColor = SurfaceCard
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = PlatformAccent,
+                            trackColor = PlatformDivider
                         )
                         Text(
                             text = "Downloading... ${downloadState.progressPercent}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AccentCyan
+                            style = MaterialTheme.typography.bodySmall.copy(color = PlatformTextSecondary)
                         )
                     }
                     is DownloadState.ReadyToInstall -> {
                         Text(
                             text = "Download complete! Tap Install to open the Android installer.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StatusOk
+                            style = MaterialTheme.typography.bodySmall.copy(color = StatusOk)
                         )
                     }
                     is DownloadState.Error -> {
                         Text(
                             text = downloadState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StatusDanger
+                            style = MaterialTheme.typography.bodySmall.copy(color = StatusDanger)
                         )
                     }
                     DownloadState.Idle -> Unit
@@ -542,25 +554,37 @@ fun UpdateAvailableDialog(
         confirmButton = {
             when (downloadState) {
                 is DownloadState.Downloading -> {
-                    Button(onClick = {}, enabled = false, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text("Downloading...")
                     }
                 }
                 is DownloadState.ReadyToInstall -> {
                     Button(
                         onClick = { onInstall(downloadState.filePath) },
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusOk),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PlatformAccent,
+                            contentColor = Color.White
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("install_update_button")
                     ) {
-                        Text("Install APK", color = Color.Black)
+                        Text("Install APK")
                     }
                 }
                 else -> {
                     Button(
                         onClick = onDownload,
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PlatformAccent,
+                            contentColor = Color.White
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("download_update_button")
@@ -573,10 +597,10 @@ fun UpdateAvailableDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onDismiss,
-                border = BorderStroke(1.dp, BorderStrokeStrong),
+                border = BorderStroke(1.dp, PlatformDivider),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Later", color = TextSecondary)
+                Text("Later", color = PlatformTextSecondary)
             }
         }
     )

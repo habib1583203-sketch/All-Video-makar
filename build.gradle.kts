@@ -6,3 +6,13 @@ plugins {
   alias(libs.plugins.secrets) apply false
   alias(libs.plugins.google.services) apply false
 }
+
+subprojects {
+  tasks.withType<Test>().configureEach {
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+  }
+
+  tasks.withType<JavaCompile>().configureEach {
+    options.isIncremental = true
+  }
+}
