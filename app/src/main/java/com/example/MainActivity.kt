@@ -184,15 +184,15 @@ private fun SocialPostMakerApp(
     val lastChatModelUsed by chatViewModel.lastModelUsed.collectAsStateWithLifecycle()
 
     StudioBackground {
-        val transitionSpec = tween<Float>(durationMillis = 210, easing = FastOutSlowInEasing)
-        val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 210, easing = FastOutSlowInEasing)
+        val transitionSpec = tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
+        val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 120, easing = FastOutSlowInEasing)
         NavHost(
             navController = navController,
             startDestination = ROUTE_PLATFORM,
-            enterTransition = { fadeIn(transitionSpec) + slideInHorizontally(slideSpec) { it / 14 } },
-            exitTransition = { fadeOut(tween(170, easing = FastOutSlowInEasing)) + slideOutHorizontally(slideSpec) { -it / 18 } },
-            popEnterTransition = { fadeIn(transitionSpec) + slideInHorizontally(slideSpec) { -it / 18 } },
-            popExitTransition = { fadeOut(tween(170, easing = FastOutSlowInEasing)) + slideOutHorizontally(slideSpec) { it / 14 } }
+            enterTransition = { fadeIn(transitionSpec) + slideInHorizontally(slideSpec) { it / 18 } },
+            exitTransition = { fadeOut(tween(95, easing = FastOutSlowInEasing)) + slideOutHorizontally(slideSpec) { -it / 20 } },
+            popEnterTransition = { fadeIn(transitionSpec) + slideInHorizontally(slideSpec) { -it / 20 } },
+            popExitTransition = { fadeOut(tween(95, easing = FastOutSlowInEasing)) + slideOutHorizontally(slideSpec) { it / 18 } }
         ) {
             composable(ROUTE_PLATFORM) {
                 PlatformScreen(

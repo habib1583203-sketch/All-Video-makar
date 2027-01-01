@@ -9,7 +9,6 @@ import com.example.data.model.GeneratedPostBundle
 import com.example.data.model.PendingFieldChange
 import com.example.data.model.PlatformPostContent
 import com.example.data.model.RuleIssue
-import com.example.data.model.RuleStatus
 import com.example.data.model.RulesCheckResult
 import com.example.data.model.SocialPlatform
 import com.google.firebase.Firebase
@@ -34,9 +33,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
-import org.json.JSONArray
 import org.json.JSONException
-import org.json.JSONObject
 import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -61,14 +58,14 @@ internal val FREE_TIER_MODEL_NAMES: List<String> = listOf(
 )
 
 private val FREE_MODEL_CHAIN: List<FreeModelSpec> = listOf(
-    FreeModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = ThinkingLevel.LOW, timeoutMs = 22_000L),
-    FreeModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = ThinkingLevel.LOW, timeoutMs = 18_000L),
-    FreeModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = ThinkingLevel.MINIMAL, timeoutMs = 20_000L)
+    FreeModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = ThinkingLevel.LOW, timeoutMs = 11_000L),
+    FreeModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = ThinkingLevel.LOW, timeoutMs = 11_000L),
+    FreeModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = ThinkingLevel.MINIMAL, timeoutMs = 15_000L)
 )
 
 private const val MAX_CHAT_HISTORY_MESSAGES = 24
 private const val MAX_INPUT_TEXT_CHARS = 4000
-private const val TRANSIENT_RETRY_DELAY_MS = 600L
+private const val TRANSIENT_RETRY_DELAY_MS = 350L
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -104,69 +101,6 @@ class FirebaseAiProvider(
 ) : SocialAiProvider {
     override val providerId: String = "firebase_ai_logic"
     override val displayName: String = "Firebase AI Logic (Gemini)"
-
-    private val platformPostSchema = Schema.obj(
-        properties = mapOf(
-            "platform" to Schema.string(description = "One of tiktok, youtube, instagram, facebook, whatsapp_status"),
-            "hook" to Schema.string(description = "Best natural opening line for the first 3 seconds (matches the strongest item in hookOptions)"),
-            "hookOptions" to Schema.array(
-                items = Schema.string(),
-                description = "Exactly 3 distinct, natural-sounding opening hook options tailored to this platform (curiosity/question, bold direct takeaway, relatable moment)"
-            ),
-            "script" to Schema.string(description = "Concise spoken/visual script tailored for the platform pacing, written like a real human creator"),
-            "titleOrCaption" to Schema.string(description = "Platform-native title and/or caption ready to post"),
-            "hashtags" to Schema.array(items = Schema.string(), description = "Platform-appropriate relevant hashtags without spammy fluff"),
-            "songMood" to Schema.string(description = "Audio mood only, e.g. upbeat lo-fi or calm acoustic"),
-            "musicSearchWords" to Schema.array(
-                items = Schema.string(),
-                description = "Generic search keywords to use in the platform music library. Never invent real song titles or artists."
-            )
-        )
-    )
-
-    private val bundleSchema = Schema.obj(
-        properties = mapOf(
-            "visualSummary" to Schema.string(
-                description = "Concise 1-2 sentence objective description of what is actually visible in the photo/video frames (subject, action, setting, lighting, on-screen text). Empty string if no media attached."
-            ),
-            "posts" to Schema.array(
-                items = platformPostSchema,
-                description = "Generated posts for every requested target platform"
-            )
-        )
-    )
-
-    private val rulesSchema = Schema.obj(
-        properties = mapOf(
-            "status" to Schema.enumeration(
-                values = listOf("looks_ok", "risky", "do_not_upload"),
-                description = "Overall safety estimate"
-            ),
-            "summary" to Schema.string(description = "Short plain-language explanation of the estimate"),
-            "issues" to Schema.array(
-                items = Schema.obj(
-                    properties = mapOf(
-                        "timestamp" to Schema.string(description = "e.g. 0:00-0:03, Caption, Hashtags, or Visual Frame 2"),
-                        "reason" to Schema.string(description = "Clear reason why this may be flagged"),
-                        "relatedRule" to Schema.string(description = "Platform guideline category, e.g. Misleading claims, Copyright audio, Spam tags"),
-                        "suggestedFix" to Schema.string(description = "Concrete rewrite or edit to reduce risk"),
-                        "severity" to Schema.enumeration(values = listOf("low", "medium", "high"))
-                    )
-                )
-            )
-        )
-    )
-
-    private val fixSchema = Schema.obj(
-        properties = mapOf(
-            "hook" to Schema.string(),
-            "script" to Schema.string(),
-            "titleOrCaption" to Schema.string(),
-            "hashtags" to Schema.array(items = Schema.string()),
-            "songMood" to Schema.string(),
-            "musicSearchWords" to Schema.array(items = Schema.string())
-        )
-    )
 
     private val studioSystemInstruction = content("system") {
         text(
@@ -229,19 +163,34 @@ class FirebaseAiProvider(
 
     private val bundleModelChain by lazy {
         FREE_MODEL_CHAIN.map { spec ->
-            spec to createStructuredModel(spec.modelName, spec.thinkingLevel, bundleSchema, 8192)
+            spec to createStructuredModel(
+                spec.modelName,
+                spec.thinkingLevel,
+                StructuredAiSchemas.bundleSchema,
+                8192
+            )
         }
     }
 
     private val rulesModelChain by lazy {
         FREE_MODEL_CHAIN.map { spec ->
-            spec to createStructuredModel(spec.modelName, spec.thinkingLevel, rulesSchema, 4096)
+            spec to createStructuredModel(
+                spec.modelName,
+                spec.thinkingLevel,
+                StructuredAiSchemas.rulesSchema,
+                4096
+            )
         }
     }
 
     private val fixModelChain by lazy {
         FREE_MODEL_CHAIN.map { spec ->
-            spec to createStructuredModel(spec.modelName, spec.thinkingLevel, fixSchema, 4096)
+            spec to createStructuredModel(
+                spec.modelName,
+                spec.thinkingLevel,
+                StructuredAiSchemas.fixSchema,
+                4096
+            )
         }
     }
 
@@ -287,15 +236,15 @@ class FirebaseAiProvider(
         }
 
         val mediaSummary = when {
-            media == null -> "No media file attached. Generate from the idea text."
+            media == null -> "No media file attached. Generate a video-ready post from the idea text."
             media.isVideo -> "Video file (${media.displayName}), duration ~${media.durationMs / 1000}s. ${media.frames.size} keyframe image(s) attached."
-            else -> "Photo file (${media.displayName}) attached."
+            else -> "Photo file (${media.displayName}) attached — build BOTH photo-friendly caption AND video/Reel/Shorts script (motion zoom, on-screen text timing, and voiceover beat cues so it can also be posted as a video)."
         }
 
         val variationHint = if (variantNumber > 1) {
             "This is version #$variantNumber. Offer a fresh angle, new hook style, and distinct phrasing compared to earlier drafts."
         } else {
-            "Create a strong first draft with clear pacing."
+            "Create a strong, fast, high-clarity first draft."
         }
 
         val boundedIdea = idea.trim().take(MAX_INPUT_TEXT_CHARS)
@@ -307,14 +256,15 @@ class FirebaseAiProvider(
                 Focus extra polish on primary platform: ${primaryPlatform.id}.
                 Language: $languageInstruction.
                 Media info: $mediaSummary
-                User idea: ${boundedIdea.ifBlank { "Analyze the attached media closely and suggest an honest, relatable creator angle." }}
+                User idea: ${boundedIdea.ifBlank { "Analyze the attached media closely and suggest an honest, relatable creator video/post angle." }}
                 $variationHint
 
                 Quality requirements:
-                - First fill "visualSummary" with a grounded 1-2 sentence description of what is actually visible in the attached photo/video frames (empty string if no media).
-                - Provide EXACTLY 3 distinct, natural-sounding opening lines in "hookOptions" for every platform: (1) relatable curiosity/question, (2) clear direct takeaway, (3) specific story/moment from the media. Set "hook" to the strongest option.
-                - Make each platform's script, caption, formatting, and hashtag count distinct and native to that platform (never copy-paste the same caption across platforms).
-                - Sound like a real human creator — avoid buzzwords, robotic intros, or clickbait.
+                - Fill "visualSummary" with a grounded 1-2 sentence description of what is visible in the photo/video frames (empty string if no media).
+                - Provide EXACTLY 3 distinct, natural opening lines in "hookOptions" per platform: (1) relatable question, (2) bold direct takeaway, (3) specific story/moment from the media. Set "hook" to the strongest option.
+                - Always write a concise, video-ready "script" (timed 0:00–0:03 / 0:03–0:10 / 0:10–0:15 visual + spoken beats, even if the user only uploaded a photo so they can turn it into a Reel/Short/TikTok video).
+                - Make each platform's caption and hashtag count distinct and native to that platform (never copy-paste the same caption across platforms).
+                - Sound like a real human creator — no AI buzzwords or clickbait.
                 - For songMood and musicSearchWords, give ONLY mood descriptions and generic library search terms (no invented song titles or artist names).
                 - Never promise virality or guaranteed views.
                 """.trimIndent()
@@ -402,12 +352,14 @@ class FirebaseAiProvider(
                     )
                 }
                 val retryRaw = try {
-                    runWithFallbackChain(chain = bundleModelChain) { model ->
+                    runWithFallbackChain(chain = orderedChain(bundleModelChain)) { model ->
                         val sb = StringBuilder()
                         model.generateContentStream(retryPrompt).collect { chunk ->
                             sb.append(chunk.text.orEmpty())
                         }
-                        sb.toString()
+                        sb.toString().also {
+                            if (it.isBlank()) throw EmptyAiResponseException("Empty retry AI response.")
+                        }
                     }.second
                 } catch (e: CancellationException) {
                     throw e
@@ -470,6 +422,7 @@ class FirebaseAiProvider(
                 Title/Caption: ${post.titleOrCaption}
                 Hashtags: ${post.hashtags.joinToString(" ")}
                 Music mood: ${post.songMood}
+                Music search terms: ${post.musicSearchWords.joinToString(", ")}
 
                 Return:
                 - status: looks_ok, risky, or do_not_upload
@@ -508,30 +461,11 @@ class FirebaseAiProvider(
             System.currentTimeMillis() - rulesStartMs
         )
 
-        val root = try {
-            JSONObject(rawJson)
+        return try {
+            StructuredAiResponseParser.parseRulesCheckJson(rawJson)
         } catch (e: JSONException) {
             throw mapFriendlyException(e)
         }
-        val issuesArr = root.optJSONArray("issues") ?: JSONArray()
-        val issues = (0 until issuesArr.length()).mapNotNull { i ->
-            val obj = issuesArr.optJSONObject(i) ?: return@mapNotNull null
-            RuleIssue(
-                id = "issue_${i}_${System.currentTimeMillis()}",
-                timestamp = obj.optString("timestamp", "General"),
-                reason = obj.optString("reason", ""),
-                relatedRule = obj.optString("relatedRule", "Community Guidelines"),
-                suggestedFix = obj.optString("suggestedFix", ""),
-                severity = obj.optString("severity", "medium")
-            )
-        }
-
-        return RulesCheckResult(
-            status = RuleStatus.fromId(root.optString("status", "risky")),
-            summary = root.optString("summary", "Estimate completed."),
-            issues = issues,
-            disclaimer = "This is an AI estimate based on general platform rules, not a guarantee."
-        )
     }
 
     override suspend fun fixIssuesWithAi(
@@ -546,6 +480,7 @@ class FirebaseAiProvider(
         val prompt = """
             Revise this ${post.platform.displayName} post so it resolves the guideline concerns below while keeping the creator's core message.
             Keep output language as ${language.displayName}.
+            Provide up to 3 policy-safe opening hooks in hookOptions matching the revised hook.
             Never invent trending song titles or promise virality.
 
             Current Hook: ${post.hook}
@@ -559,34 +494,40 @@ class FirebaseAiProvider(
             $issuesText
         """.trimIndent()
 
-        val rawJson = try {
-            runWithFallbackChain(chain = fixModelChain) { model ->
+        val fixStartMs = System.currentTimeMillis()
+        var fixFallbacks = 0
+        val (fixModelUsed, rawJson) = try {
+            runWithFallbackChain(
+                chain = orderedChain(fixModelChain),
+                onSwitchModel = { fixFallbacks++ }
+            ) { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk ->
                     sb.append(chunk.text.orEmpty())
                 }
-                sb.toString()
-            }.second
+                sb.toString().also {
+                    if (it.isBlank()) throw EmptyAiResponseException("Empty AI fix response.")
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw mapFriendlyException(e)
         }
+        onTelemetry(
+            "fixIssuesWithAi",
+            fixModelUsed,
+            fixFallbacks,
+            prompt.length,
+            rawJson.length,
+            System.currentTimeMillis() - fixStartMs
+        )
 
-        val obj = try {
-            JSONObject(rawJson)
+        return try {
+            StructuredAiResponseParser.parseFixedPostJson(rawJson, post)
         } catch (e: JSONException) {
             throw mapFriendlyException(e)
         }
-        return post.copy(
-            hook = obj.optString("hook", post.hook),
-            script = obj.optString("script", post.script),
-            titleOrCaption = obj.optString("titleOrCaption", post.titleOrCaption),
-            hashtags = obj.optJSONArray("hashtags").toCleanList().ifEmpty { post.hashtags },
-            songMood = obj.optString("songMood", post.songMood),
-            musicSearchWords = obj.optJSONArray("musicSearchWords").toCleanList()
-                .ifEmpty { post.musicSearchWords }
-        )
     }
 
     override fun streamChatReply(
@@ -670,59 +611,11 @@ class FirebaseAiProvider(
 
     internal fun parseBundleJson(
         rawJson: String
-    ): MutableMap<SocialPlatform, PlatformPostContent> {
-        val root = JSONObject(rawJson)
-        val visualSummary = root.optString("visualSummary", "").trim()
-        val arr = root.optJSONArray("posts") ?: JSONArray()
-        val parsedAll = linkedMapOf<SocialPlatform, PlatformPostContent>()
+    ): MutableMap<SocialPlatform, PlatformPostContent> =
+        StructuredAiResponseParser.parseBundleJson(rawJson)
 
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val platform = parsePlatformIdStrict(obj.optString("platform", "")) ?: continue
-            val rawHook = obj.optString("hook", "").trim()
-            val rawHookOptions = obj.optJSONArray("hookOptions").toCleanList()
-                .distinct()
-                .take(3)
-                .toMutableList()
-            if (rawHookOptions.isEmpty() && rawHook.isNotBlank()) {
-                rawHookOptions.add(rawHook)
-            }
-            val effectiveHook = rawHook.ifBlank { rawHookOptions.firstOrNull().orEmpty() }
-            if (effectiveHook.isNotBlank() && effectiveHook !in rawHookOptions && rawHookOptions.size < 3) {
-                rawHookOptions.add(0, effectiveHook)
-            }
-            parsedAll[platform] = PlatformPostContent(
-                platform = platform,
-                hook = effectiveHook,
-                script = obj.optString("script", ""),
-                titleOrCaption = obj.optString("titleOrCaption", ""),
-                hashtags = obj.optJSONArray("hashtags").toCleanList(),
-                songMood = obj.optString("songMood", ""),
-                musicSearchWords = obj.optJSONArray("musicSearchWords").toCleanList(),
-                hookOptions = rawHookOptions.take(3),
-                visualSummary = visualSummary
-            )
-        }
-        return parsedAll
-    }
-
-    internal fun parsePlatformIdStrict(raw: String): SocialPlatform? {
-        return when (raw.trim().lowercase().replace('-', '_').replace(' ', '_')) {
-            "tiktok", "tik_tok" -> SocialPlatform.TIKTOK
-            "youtube", "you_tube", "yt", "youtube_shorts" -> SocialPlatform.YOUTUBE
-            "instagram", "ig", "insta", "instagram_reels" -> SocialPlatform.INSTAGRAM
-            "facebook", "fb", "face_book" -> SocialPlatform.FACEBOOK
-            "whatsapp_status", "whatsapp", "wa_status", "status" -> SocialPlatform.WHATSAPP_STATUS
-            else -> null
-        }
-    }
-
-    private fun JSONArray?.toCleanList(): List<String> {
-        if (this == null) return emptyList()
-        return (0 until length()).mapNotNull { i ->
-            optString(i)?.trim()?.takeIf { it.isNotBlank() }
-        }
-    }
+    internal fun parsePlatformIdStrict(raw: String): SocialPlatform? =
+        StructuredAiResponseParser.parsePlatformIdStrict(raw)
 
     private fun orderedChain(
         baseChain: List<Pair<FreeModelSpec, GenerativeModel>>
@@ -773,7 +666,7 @@ class FirebaseAiProvider(
                 onSwitchModel(spec.modelName)
             }
 
-            // One quick retry on non-quota transient timeout/5xx before switching models
+            // Retry transient 5xx/hiccups at most once; switch immediately on timeout or quota limit
             for (attempt in 0..1) {
                 try {
                     val result = withTimeout(spec.timeoutMs) { block(model) }
@@ -781,12 +674,9 @@ class FirebaseAiProvider(
                 } catch (e: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
                     lastError = e
-                    if (attempt == 0) {
-                        delay(TRANSIENT_RETRY_DELAY_MS)
-                        continue
-                    }
                     if (!hasNext) throw e
-                    Log.w(TAG, "Model ${spec.modelName} timed out; trying next free-tier model", e)
+                    Log.w(TAG, "Model ${spec.modelName} timed out; switching immediately to next free model", e)
+                    break
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

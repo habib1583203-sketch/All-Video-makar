@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.core.MediaHelper
+import com.example.core.PreparedMediaPayload
 import com.example.data.ai.AiQuotaException
 import com.example.data.ai.FirebaseAiProvider
 import com.example.data.ai.SocialAiProvider
@@ -39,7 +40,9 @@ import com.example.data.repository.StudioBackupManager
 import com.example.data.repository.StudioRepository
 import com.example.data.update.GitHubUpdateManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -136,6 +139,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val snackbarEvents = _snackbarEvents.asSharedFlow()
 
     private var generationJob: Job? = null
+    private var prewarmedUriString: String? = null
+    private var prewarmDeferred: Deferred<PreparedMediaPayload?>? = null
     private var hasSyncedDefaultLanguage = false
     private var hasAutoCheckedUpdates = false
     private var pendingNavigateToResult: (() -> Unit)? = null
@@ -270,6 +275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selection
             }.onSuccess { selection ->
                 _selectedMedia.value = selection
+                startMediaPrewarm(selection)
             }.onFailure { err ->
                 Log.e(TAG, "Failed to inspect selected media", err)
                 _snackbarEvents.emit("Could not read that file. Please try another photo or video.")
@@ -277,7 +283,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun startMediaPrewarm(selection: MediaSelection) {
+        val uriKey = selection.uri.toString()
+        val allowVideo = configRepository.config.value.featureFlags.enableVideoAnalysis
+        if (selection.isVideo && !allowVideo) {
+            prewarmDeferred?.cancel()
+            prewarmedUriString = null
+            prewarmDeferred = null
+            return
+        }
+        prewarmDeferred?.cancel()
+        prewarmedUriString = uriKey
+        val appContext = getApplication<Application>()
+        prewarmDeferred = viewModelScope.async {
+            runCatching { MediaHelper.preparePayload(appContext, selection.uri) }.getOrNull()
+        }
+    }
+
     fun clearMedia() {
+        prewarmDeferred?.cancel()
+        prewarmDeferred = null
+        prewarmedUriString = null
         _selectedMedia.value = null
     }
 
@@ -340,11 +366,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val mediaSel = _selectedMedia.value
                 val allowVideo = configRepository.config.value.featureFlags.enableVideoAnalysis
                 val preparedMedia = if (mediaSel != null && (!mediaSel.isVideo || allowVideo)) {
-                    _generationState.value = GenerationState.Running(
-                        if (mediaSel.isVideo) "Sampling key frames from video..." else "Optimizing photo...",
-                        0.16f
-                    )
-                    MediaHelper.preparePayload(context, mediaSel.uri)
+                    val uriKey = mediaSel.uri.toString()
+                    val cached = if (prewarmedUriString == uriKey) prewarmDeferred?.await() else null
+                    cached ?: run {
+                        _generationState.value = GenerationState.Running(
+                            if (mediaSel.isVideo) "Sampling key frames from video..." else "Optimizing photo...",
+                            0.16f
+                        )
+                        MediaHelper.preparePayload(context, mediaSel.uri)
+                    }
                 } else {
                     null
                 }
@@ -489,7 +519,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _rulesCheckState.value = RulesCheckState.Loading
             try {
                 val preparedMedia = bundle.mediaUriString?.let { uriStr ->
-                    runCatching {
+                    val cached = if (prewarmedUriString == uriStr) prewarmDeferred?.await() else null
+                    cached ?: runCatching {
                         MediaHelper.preparePayload(getApplication(), Uri.parse(uriStr))
                     }.getOrNull()
                 }

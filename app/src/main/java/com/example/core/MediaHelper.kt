@@ -28,10 +28,11 @@ data class PreparedMediaPayload(
 )
 
 object MediaHelper {
-    private const val MAX_IMAGE_DIMENSION = 1024
-    private const val MAX_VIDEO_FRAME_DIMENSION = 768
-    private const val MAX_VIDEO_FRAMES = 4
-    private const val MAX_TOTAL_INLINE_BYTES = 6L * 1024L * 1024L
+    private const val MAX_IMAGE_DIMENSION = 768
+    private const val MAX_VIDEO_FRAME_DIMENSION = 640
+    private const val MAX_VIDEO_FRAMES = 3
+    private const val MAX_TOTAL_INLINE_BYTES = 4L * 1024L * 1024L
+    private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "mkv", "webm", "3gp", "m4v", "avi", "mpeg", "mpg")
 
     fun isNetworkAvailable(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -45,7 +46,7 @@ object MediaHelper {
     suspend fun inspectMediaMeta(context: Context, uri: Uri): Triple<String, Boolean, Long> =
         withContext(Dispatchers.IO) {
             val mimeType = context.contentResolver.getType(uri).orEmpty()
-            val isVideo = mimeType.startsWith("video/")
+            var isVideo = mimeType.startsWith("video/")
             var displayName = if (isVideo) "Selected video" else "Selected photo"
             var sizeBytes = 0L
 
@@ -63,6 +64,17 @@ object MediaHelper {
                             sizeBytes = cursor.getLong(sizeIdx)
                         }
                     }
+                }
+            }
+
+            if (!isVideo) {
+                val ext = displayName.substringAfterLast('.', "").lowercase()
+                val uriStr = uri.toString().lowercase()
+                isVideo = ext in VIDEO_EXTENSIONS ||
+                    uriStr.contains("/video/") ||
+                    mimeType.contains("video")
+                if (isVideo && displayName == "Selected photo") {
+                    displayName = "Selected video"
                 }
             }
 
@@ -129,9 +141,8 @@ object MediaHelper {
                     val samplePointsUs = if (durationMs > 2_000L) {
                         listOf(
                             (durationMs * 80L),       // ~8% opening hook
-                            (durationMs * 350L),      // ~35% early body
-                            (durationMs * 650L),      // ~65% mid-late beat
-                            (durationMs * 880L)       // ~88% ending / CTA
+                            (durationMs * 480L),      // ~48% mid story / demo
+                            (durationMs * 860L)       // ~86% ending / CTA
                         )
                     } else {
                         listOf(0L)
@@ -143,7 +154,7 @@ object MediaHelper {
                             timeUs,
                             MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                         )?.let { raw ->
-                            val (scaled, encodedLen) = compressAndScale(raw, MAX_VIDEO_FRAME_DIMENSION, 75)
+                            val (scaled, encodedLen) = scaleAndEstimate(raw, MAX_VIDEO_FRAME_DIMENSION, 72)
                             if (totalEncoded + encodedLen <= MAX_TOTAL_INLINE_BYTES || frames.isEmpty()) {
                                 frames.add(scaled)
                                 totalEncoded += encodedLen
@@ -156,7 +167,7 @@ object MediaHelper {
 
                     if (frames.isEmpty()) {
                         retriever.frameAtTime?.let { raw ->
-                            val (scaled, encodedLen) = compressAndScale(raw, MAX_VIDEO_FRAME_DIMENSION, 75)
+                            val (scaled, encodedLen) = scaleAndEstimate(raw, MAX_VIDEO_FRAME_DIMENSION, 72)
                             frames.add(scaled)
                             totalEncoded += encodedLen
                             if (raw != scaled && !raw.isRecycled) raw.recycle()
@@ -197,7 +208,7 @@ object MediaHelper {
                 val oriented = applyExifRotation(context, uri, decoded)
                 if (decoded != oriented && !decoded.isRecycled) decoded.recycle()
 
-                val (finalBitmap, encodedBytes) = compressAndScale(oriented, MAX_IMAGE_DIMENSION, 82)
+                val (finalBitmap, encodedBytes) = scaleAndEstimate(oriented, MAX_IMAGE_DIMENSION, 78)
                 if (oriented != finalBitmap && !oriented.isRecycled) oriented.recycle()
 
                 PreparedMediaPayload(
@@ -271,13 +282,10 @@ object MediaHelper {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
-    private fun compressAndScale(src: Bitmap, maxDim: Int, quality: Int): Pair<Bitmap, Long> {
+    private fun scaleAndEstimate(src: Bitmap, maxDim: Int, quality: Int): Pair<Bitmap, Long> {
         val scaled = scaleDown(src, maxDim)
-        val out = ByteArrayOutputStream()
+        val out = ByteArrayOutputStream(32 * 1024)
         scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        val bytes = out.toByteArray()
-        val redecoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return scaled to bytes.size.toLong()
-        if (scaled != src && scaled != redecoded && !scaled.isRecycled) scaled.recycle()
-        return redecoded to bytes.size.toLong()
+        return scaled to out.size().toLong()
     }
 }
