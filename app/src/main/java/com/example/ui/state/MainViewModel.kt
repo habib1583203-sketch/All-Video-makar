@@ -10,15 +10,16 @@ import com.example.core.MediaHelper
 import com.example.data.ai.AiQuotaException
 import com.example.data.ai.FirebaseAiProvider
 import com.example.data.ai.SocialAiProvider
+import com.example.data.config.AppConfigRepository
+import com.example.data.config.AppRuntimeConfig
+import com.example.data.config.MaintenanceDiagnostics
+import com.example.data.config.MaintenanceManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
-import com.example.data.local.LocalJsonCodec
 import com.example.data.local.LocalJsonCodec.toDomain
-import com.example.data.local.LocalJsonCodec.toEntity
 import com.example.data.local.UserSettings
 import com.example.data.model.AccentColorOption
 import com.example.data.model.AppLanguage
-import com.example.data.model.ThemeMode
 import com.example.data.model.DownloadState
 import com.example.data.model.EditableField
 import com.example.data.model.GeneratedPostBundle
@@ -31,7 +32,11 @@ import com.example.data.model.RuleStatus
 import com.example.data.model.RulesCheckState
 import com.example.data.model.ScreenContextSnapshot
 import com.example.data.model.SocialPlatform
+import com.example.data.model.ThemeMode
 import com.example.data.model.UpdateInfo
+import com.example.data.model.VideoNichePreset
+import com.example.data.repository.StudioBackupManager
+import com.example.data.repository.StudioRepository
 import com.example.data.update.GitHubUpdateManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -51,12 +56,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val postDao = db.savedPostDao()
     private val prefs = AppPreferences(application)
     private val updateManager = GitHubUpdateManager()
-    var aiProvider: SocialAiProvider = FirebaseAiProvider()
+    internal val repository = StudioRepository(db)
+    internal val configRepository = AppConfigRepository(db)
+    internal val maintenanceManager = MaintenanceManager(application, db)
+    internal val backupManager = StudioBackupManager(db)
+
+    var aiProvider: SocialAiProvider = FirebaseAiProvider(
+        modelOrderProvider = { configRepository.config.value.modelOrder },
+        onTelemetry = { op, model, fallbacks, inChars, outChars, latencyMs ->
+            viewModelScope.launch {
+                maintenanceManager.recordAiSuccess(op, model, fallbacks, inChars, outChars, latencyMs)
+            }
+        }
+    )
         private set
 
     internal fun attachAiProvider(provider: SocialAiProvider) {
         aiProvider = provider
     }
+
+    val runtimeConfig: StateFlow<AppRuntimeConfig> = configRepository.config
+    val diagnostics: StateFlow<MaintenanceDiagnostics> = maintenanceManager.diagnostics
 
     val settings: StateFlow<UserSettings> = prefs.settings.stateIn(
         scope = viewModelScope,
@@ -122,6 +142,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val loadedConfig = configRepository.loadInitial()
+            maintenanceManager.runStartupMaintenance(loadedConfig)
+        }
+        viewModelScope.launch {
             postDao.observeAllPosts().collect { list ->
                 _savedPosts.value = list.map { it.toDomain() }
             }
@@ -132,6 +156,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _selectedLanguage.value = s.defaultLanguage
                     hasSyncedDefaultLanguage = true
                 }
+                repository.syncProfileSettings(s, preferredPlatform = _selectedPlatform.value)
             }
         }
         if (!hasAutoCheckedUpdates && BuildConfig.GITHUB_REPOSITORY.contains("/")) {
@@ -217,17 +242,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activeBundle.value = updatedBundle
         if (updatedBundle.id > 0L) {
             viewModelScope.launch {
-                postDao.updatePostContentAndRules(
-                    updatedBundle.id,
-                    LocalJsonCodec.encodePostsMap(updatedBundle.postsByPlatform),
-                    LocalJsonCodec.encodeRulesResult(updatedBundle.rulesCheck)
-                )
+                repository.updateSavedPostAtomic(updatedBundle)
             }
         }
     }
 
     fun updateIdeaText(text: String) {
-        _ideaText.value = text
+        val maxChars = configRepository.config.value.featureFlags.maxIdeaChars
+        _ideaText.value = text.take(maxChars)
     }
 
     fun onMediaPicked(uri: Uri) {
@@ -236,13 +258,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 val (name, isVideo, size) = MediaHelper.inspectMediaMeta(context, uri)
                 val durationMs = if (isVideo) MediaHelper.getVideoDurationMs(context, uri) else 0L
-                MediaSelection(
+                val selection = MediaSelection(
                     uri = uri,
                     displayName = name,
                     isVideo = isVideo,
                     durationMs = durationMs,
                     sizeBytes = size
                 )
+                val mime = StudioRepository.inferMimeType(context, uri, isVideo)
+                repository.recordMediaSelection(selection, mimeType = mime)
+                selection
             }.onSuccess { selection ->
                 _selectedMedia.value = selection
             }.onFailure { err ->
@@ -313,7 +338,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val context = getApplication<Application>()
                 val mediaSel = _selectedMedia.value
-                val preparedMedia = if (mediaSel != null) {
+                val allowVideo = configRepository.config.value.featureFlags.enableVideoAnalysis
+                val preparedMedia = if (mediaSel != null && (!mediaSel.isVideo || allowVideo)) {
                     _generationState.value = GenerationState.Running(
                         if (mediaSel.isVideo) "Sampling key frames from video..." else "Optimizing photo...",
                         0.16f
@@ -327,6 +353,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .sortedBy { it.ordinal }
                     .ifEmpty { listOf(_selectedPlatform.value) }
                 val primary = if (_selectedPlatform.value in targets) _selectedPlatform.value else targets.first()
+                val matchedPreset = VideoNichePreset.entries.firstOrNull { it.matchesText(_ideaText.value) }?.id
 
                 val bundle = aiProvider.generatePostBundle(
                     media = preparedMedia,
@@ -341,6 +368,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
 
+                repository.recordGenerationProject(
+                    bundle = bundle,
+                    targetPlatforms = targets,
+                    nichePresetId = matchedPreset,
+                    mediaSelection = mediaSel,
+                    preparedMedia = preparedMedia
+                )
+
                 _activeBundle.value = bundle
                 _resultTabPlatform.value = if (_resultTabPlatform.value in bundle.postsByPlatform) {
                     _resultTabPlatform.value
@@ -353,9 +388,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _generationState.value = GenerationState.Idle
                 throw e
             } catch (e: AiQuotaException) {
+                maintenanceManager.recordAiFailure("generatePostBundle", "quota_exceeded", 0)
                 _generationState.value = GenerationState.Error(e.message, isQuotaError = true)
             } catch (e: Exception) {
                 Log.e(TAG, "Post generation failed", e)
+                maintenanceManager.recordAiFailure("generatePostBundle", e.javaClass.simpleName, 0)
                 _generationState.value = GenerationState.Error(
                     e.localizedMessage ?: "Generation failed. Please try again."
                 )
@@ -397,8 +434,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bundle = _activeBundle.value ?: return
         viewModelScope.launch {
             runCatching {
-                val id = postDao.insertPost(bundle.toEntity())
-                _activeBundle.value = bundle.copy(id = id)
+                val targets = bundle.postsByPlatform.keys.toList().ifEmpty { listOf(bundle.primaryPlatform) }
+                val matchedPreset = VideoNichePreset.entries.firstOrNull { it.matchesText(bundle.userIdea) }?.id
+                val saved = repository.saveGeneratedBundleAtomic(
+                    bundle = bundle,
+                    targetPlatforms = targets,
+                    nichePresetId = matchedPreset,
+                    mediaSelection = _selectedMedia.value
+                )
+                _activeBundle.value = saved
             }.onSuccess {
                 _snackbarEvents.emit("Post saved locally on this device")
             }.onFailure { err ->
@@ -420,7 +464,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteSavedPost(id: Long) {
         viewModelScope.launch {
-            postDao.deletePostById(id)
+            repository.deleteSavedPost(id)
             if (_activeBundle.value?.id == id) {
                 _activeBundle.value = null
             }
@@ -458,20 +502,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val updated = bundle.copy(rulesCheck = result)
                 _activeBundle.value = updated
                 if (updated.id > 0L) {
-                    postDao.updatePostContentAndRules(
-                        updated.id,
-                        LocalJsonCodec.encodePostsMap(updated.postsByPlatform),
-                        LocalJsonCodec.encodeRulesResult(updated.rulesCheck)
-                    )
+                    repository.updateSavedPostAtomic(updated)
                 }
                 _rulesCheckState.value = RulesCheckState.Idle
             } catch (e: CancellationException) {
                 _rulesCheckState.value = RulesCheckState.Idle
                 throw e
             } catch (e: AiQuotaException) {
+                maintenanceManager.recordAiFailure("checkRules", "quota_exceeded", 0)
                 _rulesCheckState.value = RulesCheckState.Error(e.message, isQuotaError = true)
             } catch (e: Exception) {
                 Log.e(TAG, "Rules check failed", e)
+                maintenanceManager.recordAiFailure("checkRules", e.javaClass.simpleName, 0)
                 _rulesCheckState.value = RulesCheckState.Error(
                     e.localizedMessage ?: "Rules estimate failed. Please try again."
                 )
@@ -526,11 +568,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _activeBundle.value = updatedBundle
                 if (updatedBundle.id > 0L) {
-                    postDao.updatePostContentAndRules(
-                        updatedBundle.id,
-                        LocalJsonCodec.encodePostsMap(updatedBundle.postsByPlatform),
-                        LocalJsonCodec.encodeRulesResult(updatedBundle.rulesCheck)
-                    )
+                    repository.updateSavedPostAtomic(updatedBundle)
                 }
                 _rulesCheckState.value = RulesCheckState.Idle
                 _snackbarEvents.emit("AI updated your ${platform.displayName} draft")
@@ -538,9 +576,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _rulesCheckState.value = RulesCheckState.Idle
                 throw e
             } catch (e: AiQuotaException) {
+                maintenanceManager.recordAiFailure("fixIssuesWithAi", "quota_exceeded", 0)
                 _rulesCheckState.value = RulesCheckState.Error(e.message, isQuotaError = true)
             } catch (e: Exception) {
                 Log.e(TAG, "Fix with AI failed", e)
+                maintenanceManager.recordAiFailure("fixIssuesWithAi", e.javaClass.simpleName, 0)
                 _rulesCheckState.value = RulesCheckState.Error(
                     e.localizedMessage ?: "Could not apply AI fix."
                 )
@@ -583,7 +623,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 .map { it.trim() }
                                 .filter { it.isNotBlank() }
                         )
-                        else -> current
+                        EditableField.IDEA, EditableField.LANGUAGE -> current
                     }
                     val updatedMap = bundle.postsByPlatform.toMutableMap().apply {
                         put(platform, updatedPost)
@@ -592,11 +632,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _activeBundle.value = updatedBundle
                     if (updatedBundle.id > 0L) {
                         viewModelScope.launch {
-                            postDao.updatePostContentAndRules(
-                                updatedBundle.id,
-                                LocalJsonCodec.encodePostsMap(updatedBundle.postsByPlatform),
-                                LocalJsonCodec.encodeRulesResult(updatedBundle.rulesCheck)
-                            )
+                            repository.updateSavedPostAtomic(updatedBundle)
                         }
                     }
                     "${change.field.label} updated for ${platform.displayName}"
@@ -681,6 +717,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isCheckingUpdates.value = true
             if (!silent) _updateStatusMessage.value = null
+            runCatching { configRepository.syncOptionalGitHubConfig(owner, repo) }
             val res = updateManager.checkLatestRelease(owner, repo)
             _isCheckingUpdates.value = false
             res.onSuccess { info ->
@@ -737,8 +774,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteAllData(onComplete: () -> Unit) {
         viewModelScope.launch {
-            postDao.deleteAllPosts()
-            db.chatDao().deleteAllThreads()
+            repository.deleteAllUserDataAtomic()
             prefs.clearAll()
             _activeBundle.value = null
             _selectedMedia.value = null

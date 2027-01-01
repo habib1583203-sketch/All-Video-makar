@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.ScreenShare
+import androidx.compose.material.icons.automirrored.outlined.ScreenShare
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -296,7 +296,7 @@ fun AiChatOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ScreenShare,
+                            imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
                             contentDescription = null,
                             tint = if (shareContextEnabled) PlatformAccent else PlatformTextMuted,
                             modifier = Modifier.size(16.dp)

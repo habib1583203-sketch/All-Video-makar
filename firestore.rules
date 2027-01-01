@@ -1,0 +1,183 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidPlatform(val) {
+      return val in ['tiktok', 'youtube', 'instagram', 'facebook', 'whatsapp_status'];
+    }
+
+    function isValidLanguage(val) {
+      return val in ['english', 'urdu', 'roman_urdu'];
+    }
+
+    function isValidProfileCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'uid', 'defaultPlatformId', 'defaultLanguageId', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'creatorNiche', 'defaultPlatformId',
+          'defaultLanguageId', 'themeModeId', 'accentColorId',
+          'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidPlatform(data.defaultPlatformId)
+        && isValidLanguage(data.defaultLanguageId)
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 20
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time
+        && (!('displayName' in data) || isBoundedString(data.displayName, 0, 80))
+        && (!('creatorNiche' in data) || isBoundedString(data.creatorNiche, 0, 60));
+    }
+
+    function isValidProfileUpdate(userId) {
+      return isValidProfileCreate(userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function isValidProjectCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'ownerUid', 'title', 'primaryPlatformId', 'languageId',
+          'status', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'title', 'nichePresetId', 'primaryPlatformId',
+          'targetPlatformIds', 'languageId', 'ideaText', 'status',
+          'latestPostId', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid == userId
+        && isBoundedString(data.title, 1, 120)
+        && isValidPlatform(data.primaryPlatformId)
+        && isValidLanguage(data.languageId)
+        && data.status in ['draft', 'generated', 'saved', 'archived']
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 20
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time
+        && (!('ideaText' in data) || isBoundedString(data.ideaText, 0, 4000));
+    }
+
+    function isValidProjectUpdate(userId) {
+      return isValidProjectCreate(userId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function isValidPostCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'ownerUid', 'primaryPlatformId', 'languageId', 'variantNumber',
+          'postsJson', 'contentChecksum', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'projectId', 'primaryPlatformId', 'languageId', 'userIdea',
+          'variantNumber', 'postsJson', 'rulesJson', 'contentChecksum',
+          'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid == userId
+        && isValidPlatform(data.primaryPlatformId)
+        && isValidLanguage(data.languageId)
+        && data.variantNumber is int && data.variantNumber >= 1 && data.variantNumber <= 100
+        && isBoundedString(data.postsJson, 2, 120000)
+        && (!('rulesJson' in data) || data.rulesJson == null || isBoundedString(data.rulesJson, 2, 40000))
+        && (!('userIdea' in data) || isBoundedString(data.userIdea, 0, 4000))
+        && isBoundedString(data.contentChecksum, 16, 128)
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 20
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPostUpdate(userId) {
+      return isValidPostCreate(userId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function isValidMediaMetaCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'ownerUid', 'displayName', 'mimeType', 'isVideo',
+          'sizeBytes', 'checksumSha256', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'projectId', 'savedPostId', 'displayName', 'mimeType',
+          'isVideo', 'durationMs', 'sizeBytes', 'widthPx', 'heightPx',
+          'storagePath', 'checksumSha256', 'createdAt'
+        ])
+        && data.ownerUid == userId
+        && isBoundedString(data.displayName, 1, 200)
+        && isBoundedString(data.mimeType, 3, 80)
+        && (data.mimeType.matches('image/.*') || data.mimeType.matches('video/.*'))
+        && data.isVideo is bool
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 52428800
+        && isBoundedString(data.checksumSha256, 16, 128)
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Per-user data strictly isolated by authenticated Firebase UID
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidProfileCreate(userId);
+      allow update: if isOwner(userId) && isValidProfileUpdate(userId);
+      allow delete: if isOwner(userId);
+
+      match /projects/{projectId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidProjectCreate(userId);
+        allow update: if isOwner(userId) && isValidProjectUpdate(userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /posts/{postId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidPostCreate(userId);
+        allow update: if isOwner(userId) && isValidPostUpdate(userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /media_assets/{assetId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMediaMetaCreate(userId);
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+
+      match /activity_logs/{logId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.ownerUid == userId
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.createdAt <= request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Runtime feature flags & compatibility config: authenticated read, admin-only write
+    match /app_config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Zero-trust default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

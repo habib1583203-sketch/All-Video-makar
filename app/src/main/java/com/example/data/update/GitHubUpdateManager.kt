@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import com.example.BuildConfig
 import com.example.core.VersionUtils
 import com.example.data.model.DownloadState
@@ -19,12 +20,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+
+private const val MAX_APK_DOWNLOAD_BYTES = 200L * 1024L * 1024L
 
 class GitHubUpdateManager {
     private val client = OkHttpClient.Builder()
@@ -84,8 +88,9 @@ class GitHubUpdateManager {
                     for (i in 0 until assets.length()) {
                         val asset = assets.optJSONObject(i) ?: continue
                         val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", "")
+                        val candidateUrl = asset.optString("browser_download_url", "")
+                        if (name.endsWith(".apk", ignoreCase = true) && candidateUrl.startsWith("https://")) {
+                            apkUrl = candidateUrl
                             apkSize = asset.optLong("size", 0L)
                             break
                         }
@@ -107,12 +112,13 @@ class GitHubUpdateManager {
     }
 
     fun downloadApk(context: Context, update: UpdateInfo): Flow<DownloadState> = flow {
-        if (update.apkDownloadUrl.isBlank()) {
-            emit(DownloadState.Error("No APK file found in this GitHub release."))
+        if (update.apkDownloadUrl.isBlank() || !update.apkDownloadUrl.startsWith("https://")) {
+            emit(DownloadState.Error("No secure HTTPS APK file found in this GitHub release."))
             return@flow
         }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        cleanupStaleUpdates(updatesDir)
         val safeName = update.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val destFile = File(updatesDir, "SocialPostMakerAI_$safeName.apk")
 
@@ -133,7 +139,12 @@ class GitHubUpdateManager {
                     return@flow
                 }
 
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: update.apkSizeBytes
+                val contentLen = body.contentLength()
+                if (contentLen > MAX_APK_DOWNLOAD_BYTES) {
+                    emit(DownloadState.Error("APK download exceeds safe size limit."))
+                    return@flow
+                }
+                val totalBytes = contentLen.takeIf { it > 0L } ?: update.apkSizeBytes
                 var downloaded = 0L
                 val buffer = ByteArray(16 * 1024)
 
@@ -142,8 +153,11 @@ class GitHubUpdateManager {
                         while (true) {
                             val read = input.read(buffer)
                             if (read == -1) break
-                            output.write(buffer, 0, read)
                             downloaded += read
+                            if (downloaded > MAX_APK_DOWNLOAD_BYTES) {
+                                error("Downloaded APK exceeded safe size limit.")
+                            }
+                            output.write(buffer, 0, read)
                             val pct = if (totalBytes > 0L) {
                                 ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
                             } else {
@@ -156,9 +170,9 @@ class GitHubUpdateManager {
                 }
             }
 
-            if (!destFile.exists() || destFile.length() == 0L) {
+            if (!isValidApkFile(destFile)) {
                 runCatching { destFile.delete() }
-                emit(DownloadState.Error("Downloaded APK file was empty. Please try again."))
+                emit(DownloadState.Error("Downloaded APK failed integrity check. Please try again."))
                 return@flow
             }
 
@@ -171,14 +185,14 @@ class GitHubUpdateManager {
 
     fun launchInstaller(context: Context, filePath: String): Boolean {
         val file = File(filePath)
-        if (!file.exists()) return false
+        if (!isValidApkFile(file)) return false
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(permIntent)
             return false
@@ -196,6 +210,33 @@ class GitHubUpdateManager {
         }
         context.startActivity(installIntent)
         return true
+    }
+
+    internal fun isValidApkFile(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 4L || file.length() > MAX_APK_DOWNLOAD_BYTES) {
+            return false
+        }
+        return runCatching {
+            FileInputStream(file).use { input ->
+                val header = ByteArray(4)
+                val read = input.read(header)
+                // Every APK is a ZIP archive starting with PK\x03\x04
+                read == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun cleanupStaleUpdates(updatesDir: File) {
+        val cutoffMs = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(3)
+        updatesDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoffMs) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun mapFriendlyUpdateException(err: Throwable): Exception = when (err) {

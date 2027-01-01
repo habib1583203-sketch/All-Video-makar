@@ -1,0 +1,109 @@
+{
+  "projectId": "social-post-maker-ai",
+  "plan": "spark_free_tier_no_billing",
+  "schemaVersion": 2,
+  "entities": {
+    "UserProfile": {
+      "description": "Creator preferences and profile metadata synced when Google Sign-In + Firestore are enabled.",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "creatorNiche": { "type": "string" },
+        "defaultPlatformId": { "type": "string" },
+        "defaultLanguageId": { "type": "string" },
+        "themeModeId": { "type": "string" },
+        "accentColorId": { "type": "string" },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["uid", "defaultPlatformId", "defaultLanguageId", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "VideoProject": {
+      "description": "Creator project metadata linking user ideas, niche presets, target platforms, and latest generated post.",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "title": { "type": "string" },
+        "nichePresetId": { "type": "string" },
+        "primaryPlatformId": { "type": "string" },
+        "targetPlatformIds": { "type": "array" },
+        "languageId": { "type": "string" },
+        "ideaText": { "type": "string" },
+        "status": { "type": "string" },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["ownerUid", "title", "primaryPlatformId", "languageId", "status", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "SavedPost": {
+      "description": "Generated multi-platform post package and safety estimate metadata.",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "projectId": { "type": "string" },
+        "primaryPlatformId": { "type": "string" },
+        "languageId": { "type": "string" },
+        "userIdea": { "type": "string" },
+        "variantNumber": { "type": "integer" },
+        "postsJson": { "type": "string" },
+        "rulesJson": { "type": "string" },
+        "contentChecksum": { "type": "string" },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["ownerUid", "primaryPlatformId", "languageId", "variantNumber", "postsJson", "contentChecksum", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "MediaAssetMetadata": {
+      "description": "Lightweight metadata and Firebase Storage path references (never raw binary video blobs in Firestore).",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "projectId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "isVideo": { "type": "boolean" },
+        "durationMs": { "type": "integer" },
+        "sizeBytes": { "type": "integer" },
+        "storagePath": { "type": "string" },
+        "checksumSha256": { "type": "string" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["ownerUid", "displayName", "mimeType", "isVideo", "sizeBytes", "checksumSha256", "createdAt"]
+    },
+    "AppConfig": {
+      "description": "Admin-controlled feature flags and allowlisted AI model configuration.",
+      "properties": {
+        "configVersion": { "type": "integer" },
+        "minSupportedAppVersion": { "type": "string" },
+        "minSupportedDbSchema": { "type": "integer" },
+        "featureFlagsJson": { "type": "string" },
+        "modelOrder": { "type": "array" },
+        "maintenanceBanner": { "type": "string" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["configVersion", "minSupportedAppVersion", "minSupportedDbSchema", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Per-user profile document"
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": "VideoProject",
+      "description": "Per-user video projects"
+    },
+    "/users/{userId}/posts/{postId}": {
+      "schema": "SavedPost",
+      "description": "Per-user saved multi-platform post bundles"
+    },
+    "/users/{userId}/media_assets/{assetId}": {
+      "schema": "MediaAssetMetadata",
+      "description": "Per-user photo/video metadata references"
+    },
+    "/app_config/{docId}": {
+      "schema": "AppConfig",
+      "description": "Global feature flags and compatibility metadata (admin write only)"
+    }
+  }
+}

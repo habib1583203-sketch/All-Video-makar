@@ -309,9 +309,9 @@ fun OfflineBanner(visible: Boolean, modifier: Modifier = Modifier) {
 @Composable
 fun ErrorBanner(
     message: String,
+    modifier: Modifier = Modifier,
     isQuota: Boolean = false,
-    onDismiss: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onDismiss: (() -> Unit)? = null
 ) {
     val accent = if (isQuota) StatusRisky else StatusDanger
     Surface(

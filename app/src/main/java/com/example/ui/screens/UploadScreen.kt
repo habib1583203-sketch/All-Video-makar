@@ -654,15 +654,14 @@ fun UploadScreen(
                     .background(PlatformBg)
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
-                if (isGenerating) {
-                    val running = generationState as? GenerationState.Running
+                if (generationState is GenerationState.Running) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = running?.stepLabel ?: "Working...",
+                            text = generationState.stepLabel,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 color = PlatformTextPrimary,
                                 fontWeight = FontWeight.Medium
@@ -673,7 +672,7 @@ fun UploadScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${((running?.progress ?: 0f) * 100).toInt()}%",
+                            text = "${(generationState.progress * 100).toInt()}%",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 color = PlatformAccent,
                                 fontWeight = FontWeight.SemiBold,
@@ -683,7 +682,7 @@ fun UploadScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(
-                        progress = { (running?.progress ?: 0f).coerceIn(0f, 1f) },
+                        progress = { generationState.progress.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)

@@ -34,8 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -71,14 +73,14 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
 
-        val barColor = android.graphics.Color.parseColor("#111214")
+        val barColor = "#111214".toColorInt()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(barColor),
             navigationBarStyle = SystemBarStyle.dark(barColor)
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
-            window.isStatusBarContrastEnforced = false
+            disableStatusBarContrastIfSupported()
         }
 
         setContent {
@@ -88,19 +90,17 @@ class MainActivity : ComponentActivity() {
             val isDark = isResolvedDarkTheme(settings.themeMode)
 
             SideEffect {
-                val barColor = android.graphics.Color.parseColor(
-                    if (isDark) "#111214" else "#F7F8FA"
-                )
+                val resolvedBarColor = (if (isDark) "#111214" else "#F7F8FA").toColorInt()
                 enableEdgeToEdge(
                     statusBarStyle = if (isDark) {
-                        SystemBarStyle.dark(barColor)
+                        SystemBarStyle.dark(resolvedBarColor)
                     } else {
-                        SystemBarStyle.light(barColor, barColor)
+                        SystemBarStyle.light(resolvedBarColor, resolvedBarColor)
                     },
                     navigationBarStyle = if (isDark) {
-                        SystemBarStyle.dark(barColor)
+                        SystemBarStyle.dark(resolvedBarColor)
                     } else {
-                        SystemBarStyle.light(barColor, barColor)
+                        SystemBarStyle.light(resolvedBarColor, resolvedBarColor)
                     }
                 )
             }
@@ -115,6 +115,19 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun disableStatusBarContrastIfSupported() {
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            window.isStatusBarContrastEnforced = false
+        }
+    }
+}
+
+private fun NavHostController.navigateSingleTop(route: String) {
+    navigate(route) {
+        launchSingleTop = true
     }
 }
 
@@ -191,11 +204,11 @@ private fun SocialPostMakerApp(
                     onToggleSelectAll = mainViewModel::toggleSelectAllPlatforms,
                     onContinue = {
                         mainViewModel.refreshConnectivity()
-                        navController.navigate(ROUTE_UPLOAD)
+                        navController.navigateSingleTop(ROUTE_UPLOAD)
                     },
                     onOpenMyPosts = {
                         mainViewModel.refreshConnectivity()
-                        navController.navigate(ROUTE_MY_POSTS)
+                        navController.navigateSingleTop(ROUTE_MY_POSTS)
                     },
                     onOpenUpdateDialog = {
                         showUpdateDialog = true
@@ -218,13 +231,13 @@ private fun SocialPostMakerApp(
                     isOffline = isOffline,
                     onBack = { navController.popBackStack() },
                     onMediaPicked = mainViewModel::onMediaPicked,
-                    onOpenCamera = { navController.navigate(ROUTE_CAMERA) },
+                    onOpenCamera = { navController.navigateSingleTop(ROUTE_CAMERA) },
                     onClearMedia = mainViewModel::clearMedia,
                     onIdeaChanged = mainViewModel::updateIdeaText,
                     onLanguageSelected = mainViewModel::selectLanguage,
                     onGenerate = {
                         mainViewModel.requestGenerate(variantNumber = 1) {
-                            navController.navigate(ROUTE_RESULT)
+                            navController.navigateSingleTop(ROUTE_RESULT)
                         }
                     },
                     onCancelGeneration = mainViewModel::cancelGeneration,
@@ -259,7 +272,7 @@ private fun SocialPostMakerApp(
                         mainViewModel.tryAnotherVersion()
                     },
                     onOpenRulesCheck = {
-                        navController.navigate(ROUTE_RULES)
+                        navController.navigateSingleTop(ROUTE_RULES)
                     },
                     onDismissError = mainViewModel::clearGenerationError,
                     onCancelGeneration = mainViewModel::cancelGeneration,
@@ -297,7 +310,7 @@ private fun SocialPostMakerApp(
                     onBack = { navController.popBackStack() },
                     onOpenPost = { bundle ->
                         mainViewModel.openSavedPost(bundle)
-                        navController.navigate(ROUTE_RESULT)
+                        navController.navigateSingleTop(ROUTE_RESULT)
                     },
                     onDeletePost = mainViewModel::deleteSavedPost,
                     onDefaultLanguageSelected = mainViewModel::updateDefaultLanguage,

@@ -118,7 +118,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         screenContextText: String?,
         preferredLanguage: AppLanguage
     ) {
-        val clean = text.trim()
+        val clean = text.trim().take(4000)
         if (clean.isBlank() || _isSending.value) return
         val provider = aiProvider ?: return
 
@@ -160,6 +160,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 var finalReply = ""
                 var proposedChange: PendingFieldChange? = null
+                var replyModelUsed = ""
 
                 provider.streamChatReply(
                     history = priorHistory,
@@ -173,6 +174,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             finalReply = chunk.cleanText
                             proposedChange = chunk.proposedChange
                             if (chunk.modelUsed.isNotBlank()) {
+                                replyModelUsed = chunk.modelUsed
                                 _lastModelUsed.value = chunk.modelUsed
                             }
                         }
@@ -189,7 +191,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             createdAtMs = replyTime,
                             pendingChangeField = proposedChange?.field?.key,
                             pendingChangeValue = proposedChange?.newValue,
-                            pendingChangeReason = proposedChange?.reason
+                            pendingChangeReason = proposedChange?.reason,
+                            modelUsed = replyModelUsed
                         )
                     )
                     chatDao.touchThread(threadId, replyTime)

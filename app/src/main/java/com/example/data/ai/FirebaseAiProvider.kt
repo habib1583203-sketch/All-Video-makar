@@ -29,6 +29,7 @@ import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -66,9 +67,13 @@ private val FREE_MODEL_CHAIN: List<FreeModelSpec> = listOf(
 )
 
 private const val MAX_CHAT_HISTORY_MESSAGES = 24
+private const val MAX_INPUT_TEXT_CHARS = 4000
+private const val TRANSIENT_RETRY_DELAY_MS = 600L
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val QUOTA_PHRASES = listOf("quota", "resource_exhausted", "resource exhausted", "rate limit", "too many requests")
+private class EmptyAiResponseException(message: String) : IllegalStateException(message)
 private val TRANSIENT_PHRASES = listOf(
     "unavailable",
     "overloaded",
@@ -86,7 +91,17 @@ private val CHANGE_TAG_REGEX = Regex(
     RegexOption.DOT_MATCHES_ALL
 )
 
-class FirebaseAiProvider : SocialAiProvider {
+class FirebaseAiProvider(
+    private val modelOrderProvider: () -> List<String> = { FREE_TIER_MODEL_NAMES },
+    private val onTelemetry: (
+        operation: String,
+        modelUsed: String,
+        fallbackCount: Int,
+        inputChars: Int,
+        outputChars: Int,
+        latencyMs: Long
+    ) -> Unit = { _, _, _, _, _, _ -> }
+) : SocialAiProvider {
     override val providerId: String = "firebase_ai_logic"
     override val displayName: String = "Firebase AI Logic (Gemini)"
 
@@ -283,10 +298,8 @@ class FirebaseAiProvider : SocialAiProvider {
             "Create a strong first draft with clear pacing."
         }
 
-        val promptContent = content {
-            media?.frames?.forEach { bmp -> image(bmp) }
-            text(
-                """
+        val boundedIdea = idea.trim().take(MAX_INPUT_TEXT_CHARS)
+        val promptText = """
                 Create tailored social media post packages simultaneously for EXACTLY these $count platform(s):
                 $platformIdsCsv.
                 Use each exact platform id string in the "platform" field of the JSON array.
@@ -294,7 +307,7 @@ class FirebaseAiProvider : SocialAiProvider {
                 Focus extra polish on primary platform: ${primaryPlatform.id}.
                 Language: $languageInstruction.
                 Media info: $mediaSummary
-                User idea: ${idea.ifBlank { "Analyze the attached media closely and suggest an honest, relatable creator angle." }}
+                User idea: ${boundedIdea.ifBlank { "Analyze the attached media closely and suggest an honest, relatable creator angle." }}
                 $variationHint
 
                 Quality requirements:
@@ -305,7 +318,9 @@ class FirebaseAiProvider : SocialAiProvider {
                 - For songMood and musicSearchWords, give ONLY mood descriptions and generic library search terms (no invented song titles or artist names).
                 - Never promise virality or guaranteed views.
                 """.trimIndent()
-            )
+        val promptContent = content {
+            media?.frames?.forEach { bmp -> image(bmp) }
+            text(promptText)
         }
 
         onStage(
@@ -314,10 +329,13 @@ class FirebaseAiProvider : SocialAiProvider {
             0.48f
         )
 
+        val startTime = System.currentTimeMillis()
+        var fallbackSwitches = 0
         val (usedModelName, rawJson) = try {
             runWithFallbackChain(
-                chain = bundleModelChain,
+                chain = orderedChain(bundleModelChain),
                 onSwitchModel = { fallbackName ->
+                    fallbackSwitches++
                     onStage("Rate limit hit — switching to $fallbackName...", 0.52f)
                 }
             ) { model ->
@@ -335,13 +353,23 @@ class FirebaseAiProvider : SocialAiProvider {
                         )
                     }
                 }
-                sb.toString()
+                sb.toString().also {
+                    if (it.isBlank()) throw EmptyAiResponseException("Empty AI response received.")
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw mapFriendlyException(e)
         }
+        onTelemetry(
+            "generatePostBundle",
+            usedModelName,
+            fallbackSwitches,
+            promptText.length,
+            rawJson.length,
+            System.currentTimeMillis() - startTime
+        )
 
         if (rawJson.isBlank()) {
             error("The AI returned an empty response. Please try again.")
@@ -451,19 +479,34 @@ class FirebaseAiProvider : SocialAiProvider {
             )
         }
 
-        val rawJson = try {
-            runWithFallbackChain(chain = rulesModelChain) { model ->
+        val rulesStartMs = System.currentTimeMillis()
+        var rulesFallbacks = 0
+        val (rulesModelUsed, rawJson) = try {
+            runWithFallbackChain(
+                chain = orderedChain(rulesModelChain),
+                onSwitchModel = { rulesFallbacks++ }
+            ) { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(promptContent).collect { chunk ->
                     sb.append(chunk.text.orEmpty())
                 }
-                sb.toString()
-            }.second
+                sb.toString().also {
+                    if (it.isBlank()) throw EmptyAiResponseException("Empty AI rules response.")
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw mapFriendlyException(e)
         }
+        onTelemetry(
+            "checkRules",
+            rulesModelUsed,
+            rulesFallbacks,
+            post.script.length + post.titleOrCaption.length,
+            rawJson.length,
+            System.currentTimeMillis() - rulesStartMs
+        )
 
         val root = try {
             JSONObject(rawJson)
@@ -565,11 +608,17 @@ class FirebaseAiProvider : SocialAiProvider {
             append(userMessage)
         }
 
+        val startMs = System.currentTimeMillis()
+        var fallbackSwitches = 0
+        val boundedPrompt = fullPrompt.take(MAX_INPUT_TEXT_CHARS + 1500)
         val (usedModel, rawText) = try {
-            runWithFallbackChain(chain = chatModelChain) { model ->
+            runWithFallbackChain(
+                chain = orderedChain(chatModelChain),
+                onSwitchModel = { fallbackSwitches++ }
+            ) { model ->
                 val chat = model.startChat(history = chatHistory)
                 val sb = StringBuilder()
-                chat.sendMessageStream(fullPrompt).collect { chunk ->
+                chat.sendMessageStream(boundedPrompt).collect { chunk ->
                     val delta = chunk.text
                     if (!delta.isNullOrEmpty()) {
                         sb.append(delta)
@@ -577,13 +626,23 @@ class FirebaseAiProvider : SocialAiProvider {
                         emit(ChatStreamChunk.TextDelta(display))
                     }
                 }
-                sb.toString()
+                sb.toString().also {
+                    if (it.isBlank()) throw EmptyAiResponseException("Empty AI chat reply.")
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw mapFriendlyException(e)
         }
+        onTelemetry(
+            "streamChatReply",
+            usedModel,
+            fallbackSwitches,
+            boundedPrompt.length,
+            rawText.length,
+            System.currentTimeMillis() - startMs
+        )
 
         val match = CHANGE_TAG_REGEX.find(rawText)
         val proposedChange = if (match != null) {
@@ -665,8 +724,31 @@ class FirebaseAiProvider : SocialAiProvider {
         }
     }
 
+    private fun orderedChain(
+        baseChain: List<Pair<FreeModelSpec, GenerativeModel>>
+    ): List<Pair<FreeModelSpec, GenerativeModel>> {
+        val allowed = FREE_TIER_MODEL_NAMES.toSet()
+        val requested = modelOrderProvider().map { it.trim() }.filter { it in allowed }.distinct()
+        if (requested.isEmpty()) return baseChain
+        val byName = baseChain.associateBy { it.first.modelName }
+        val prioritized = requested.mapNotNull { byName[it] }.toMutableList()
+        baseChain.forEach { entry ->
+            if (prioritized.none { it.first.modelName == entry.first.modelName }) {
+                prioritized.add(entry)
+            }
+        }
+        return prioritized
+    }
+
+    private fun isQuotaFailure(e: Exception): Boolean {
+        if (e is QuotaExceededException) return true
+        val msg = e.message.orEmpty().lowercase()
+        return Regex("\\b429\\b").containsMatchIn(msg) || QUOTA_PHRASES.any { it in msg }
+    }
+
     private fun isTransientFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is RequestTimeoutException || e is QuotaExceededException || e is EmptyAiResponseException) return true
+        if (e is SocketTimeoutException || e is InterruptedIOException) return true
         if (e is ServerException) {
             val msg = e.message.orEmpty().lowercase()
             if ("app check" in msg || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) {
@@ -690,20 +772,34 @@ class FirebaseAiProvider : SocialAiProvider {
             if (index > 0) {
                 onSwitchModel(spec.modelName)
             }
-            try {
-                val result = withTimeout(spec.timeoutMs) { block(model) }
-                return spec.modelName to result
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                lastError = e
-                if (!hasNext) throw e
-                Log.w(TAG, "Model ${spec.modelName} timed out; trying next free-tier model", e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                if (!isTransientFailure(e) || !hasNext) throw e
-                Log.w(TAG, "Model ${spec.modelName} hit limit/transient error; trying next free-tier model", e)
+
+            // One quick retry on non-quota transient timeout/5xx before switching models
+            for (attempt in 0..1) {
+                try {
+                    val result = withTimeout(spec.timeoutMs) { block(model) }
+                    return spec.modelName to result
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    lastError = e
+                    if (attempt == 0) {
+                        delay(TRANSIENT_RETRY_DELAY_MS)
+                        continue
+                    }
+                    if (!hasNext) throw e
+                    Log.w(TAG, "Model ${spec.modelName} timed out; trying next free-tier model", e)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                    val isQuota = isQuotaFailure(e)
+                    if (!isQuota && attempt == 0 && isTransientFailure(e)) {
+                        delay(TRANSIENT_RETRY_DELAY_MS)
+                        continue
+                    }
+                    if (!isTransientFailure(e) || !hasNext) throw e
+                    Log.w(TAG, "Model ${spec.modelName} hit limit/transient error; trying next free-tier model", e)
+                    break
+                }
             }
         }
         throw lastError ?: IllegalStateException("All free-tier Gemini models failed.")
